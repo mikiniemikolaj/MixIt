@@ -19,6 +19,8 @@ struct MixerApp: Identifiable, Equatable {
 final class MixerModel: ObservableObject {
     @Published private(set) var apps: [MixerApp] = []
     @Published private(set) var volumes: [String: Double] = [:]
+    @Published private(set) var muted: Set<String> = []
+    @Published private(set) var soloID: String?
     @Published private(set) var isDenied = false
     @Published private(set) var failedApps: Set<String> = []
 
@@ -33,6 +35,7 @@ final class MixerModel: ObservableObject {
 
     init() {
         volumes = store.volumes
+        muted = store.muted
         for selector in [kAudioHardwarePropertyProcessObjectList, kAudioHardwarePropertyDefaultOutputDevice] {
             systemListeners.append(AudioListener(selector, of: AudioObject.system) { [weak self] in self?.refresh() })
         }
@@ -46,7 +49,35 @@ final class MixerModel: ObservableObject {
         volumes[app.id] ?? 1
     }
 
+    func isSilenced(_ app: MixerApp) -> Bool {
+        isSilenced(app.id)
+    }
+
+    func toggleMute(_ app: MixerApp) {
+        failedApps.remove(app.id)
+        if isSilenced(app) {
+            unsilence(app)
+        } else {
+            muted.insert(app.id)
+            if soloID == app.id { soloID = nil }
+        }
+        store.muted = muted
+        refresh()
+    }
+
+    func toggleSolo(_ app: MixerApp) {
+        failedApps.removeAll()
+        soloID = soloID == app.id ? nil : app.id
+        if soloID != nil { muted.remove(app.id) }
+        store.muted = muted
+        refresh()
+    }
+
     func setVolume(_ volume: Double, of app: MixerApp) {
+        if isSilenced(app) {
+            unsilence(app)
+            updateTaps()
+        }
         volumes[app.id] = min(max(volume, 0), 1)
         failedApps.remove(app.id)
         if let tap = taps[app.id] {
@@ -60,6 +91,7 @@ final class MixerModel: ObservableObject {
         self.isEditing = isEditing
         guard !isEditing else { return }
         store.volumes = volumes
+        store.muted = muted
         refresh()
     }
 
@@ -81,7 +113,7 @@ final class MixerModel: ObservableObject {
             let id = Self.id(of: app)
             let processes = owned[id] ?? []
             let isPlaying = processes.contains(where: \.isPlaying)
-            let isAdjusted = (volumes[id] ?? 1) < 1 && !processes.isEmpty
+            let isAdjusted = ((volumes[id] ?? 1) < 1 || muted.contains(id)) && !processes.isEmpty
             guard app.activationPolicy == .regular || isPlaying || isAdjusted, seen.insert(id).inserted else { continue }
             apps.append(MixerApp(id: id,
                                  name: app.localizedName ?? id,
@@ -93,6 +125,7 @@ final class MixerModel: ObservableObject {
             $0.isPlaying != $1.isPlaying ? $0.isPlaying : $0.name.localizedStandardCompare($1.name) == .orderedAscending
         }
         if self.apps != apps { self.apps = apps }
+        if let soloID, !seen.contains(soloID) { self.soloID = nil }
         updateTaps()
     }
 
@@ -104,7 +137,7 @@ final class MixerModel: ObservableObject {
     }
 
     private func updateTaps() {
-        let adjusted = apps.filter { volume(of: $0) < 1 && !$0.processes.isEmpty }
+        let adjusted = apps.filter { outputVolume(of: $0.id) < 1 && !$0.processes.isEmpty }
         let adjustedIDs = Set(adjusted.map(\.id))
         for id in taps.keys where !adjustedIDs.contains(id) { taps[id] = nil }
         guard !adjusted.isEmpty else {
@@ -119,7 +152,9 @@ final class MixerModel: ObservableObject {
             if let tap = taps[app.id], tap.processes != app.processes || tap.outputUID != output {
                 taps[app.id] = nil
             }
-            let tap = taps[app.id] ?? AppTap(processes: app.processes, outputUID: output, volume: volume(of: app))
+            let volume = outputVolume(of: app.id)
+            let tap = taps[app.id] ?? AppTap(processes: app.processes, outputUID: output, volume: volume)
+            tap?.setVolume(volume)
             if let tap, tap.setRunning(app.isPlaying) {
                 taps[app.id] = tap
             } else {
@@ -127,6 +162,19 @@ final class MixerModel: ObservableObject {
                 failedApps.insert(app.id)
             }
         }
+    }
+
+    private func isSilenced(_ id: String) -> Bool {
+        muted.contains(id) || (soloID != nil && soloID != id)
+    }
+
+    private func unsilence(_ app: MixerApp) {
+        muted.remove(app.id)
+        if soloID != app.id { soloID = nil }
+    }
+
+    private func outputVolume(of id: String) -> Double {
+        isSilenced(id) ? 0 : volumes[id] ?? 1
     }
 
     private func isAllowed() -> Bool {

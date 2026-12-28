@@ -2,6 +2,7 @@ import Foundation
 
 struct MixerStore {
     private static let volumesKey = "volumes"
+    private static let mutedKey = "muted"
     let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -15,6 +16,11 @@ struct MixerStore {
         nonmutating set {
             defaults.set(newValue.filter { $0.value < 1 && Self.isPermanent($0.key) }, forKey: Self.volumesKey)
         }
+    }
+
+    var muted: Set<String> {
+        get { Set(defaults.stringArray(forKey: Self.mutedKey) ?? []) }
+        nonmutating set { defaults.set(newValue.filter(Self.isPermanent).sorted(), forKey: Self.mutedKey) }
     }
 
     private static func isPermanent(_ id: String) -> Bool {

@@ -5,11 +5,16 @@ struct VolumeBar: View {
     @Binding var volume: Double
     var tint: Color?
     var height: CGFloat = 8
+    var isSilenced = false
     let onEditingChanged: (Bool) -> Void
 
     @State private var isDragging = false
     @State private var isHovered = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var activeTint: Color? {
+        isSilenced ? nil : tint
+    }
 
     private var thickness: CGFloat {
         isDragging || isHovered ? height + 3 : height
@@ -21,7 +26,7 @@ struct VolumeBar: View {
                 .fill(.primary.opacity(0.1))
                 .overlay(alignment: .leading) {
                     Capsule()
-                        .fill(tint.map { AnyShapeStyle($0.gradient) } ?? AnyShapeStyle(.primary.opacity(0.32)))
+                        .fill(activeTint.map { AnyShapeStyle($0.gradient) } ?? AnyShapeStyle(.primary.opacity(0.32)))
                         .frame(width: volume > 0 ? max(geometry.size.width * volume, thickness) : 0)
                 }
                 .clipShape(.capsule)
@@ -49,7 +54,7 @@ struct VolumeBar: View {
         .animation(reduceMotion ? nil : .spring(duration: 0.25, bounce: 0.2), value: thickness)
         .accessibilityElement()
         .accessibilityLabel(label)
-        .accessibilityValue("\(Int((volume * 100).rounded()))%")
+        .accessibilityValue("\(Int((volume * 100).rounded()))%\(isSilenced ? ", wyciszone" : "")")
         .accessibilityAdjustableAction { direction in
             volume = min(max(volume + (direction == .increment ? 0.05 : -0.05), 0), 1)
             onEditingChanged(false)

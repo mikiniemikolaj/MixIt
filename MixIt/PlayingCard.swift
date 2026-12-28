@@ -3,7 +3,11 @@ import SwiftUI
 struct PlayingCard: View {
     let app: MixerApp
     @Binding var volume: Double
+    let isSilenced: Bool
+    let isSolo: Bool
     let onEditingChanged: (Bool) -> Void
+    let onMute: () -> Void
+    let onSolo: () -> Void
 
     var body: some View {
         VStack(spacing: 6) {
@@ -16,7 +20,7 @@ struct PlayingCard: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(app.name)
                         .font(.system(size: 14, weight: .semibold))
-                    Text("Gra teraz")
+                    Text(isSolo ? "Tylko ta aplikacja" : isSilenced ? "Wyciszone" : "Gra teraz")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
                 }
@@ -25,12 +29,24 @@ struct PlayingCard: View {
                 Text(volume, format: .percent.precision(.fractionLength(0)))
                     .font(.system(size: 22, weight: .semibold, design: .rounded))
                     .monospacedDigit()
+                    .opacity(isSilenced ? 0.4 : 1)
             }
-            VolumeBar(label: "Głośność: \(app.name)",
-                      volume: $volume,
-                      tint: app.artwork.tint,
-                      height: 10,
-                      onEditingChanged: onEditingChanged)
+            HStack(spacing: 8) {
+                IconButton(symbol: isSilenced ? "speaker.slash.fill" : "speaker.wave.2.fill",
+                           label: isSilenced ? "Włącz dźwięk: \(app.name)" : "Wycisz: \(app.name)",
+                           isOn: isSilenced,
+                           action: onMute)
+                VolumeBar(label: "Głośność: \(app.name)",
+                          volume: $volume,
+                          tint: app.artwork.tint,
+                          height: 10,
+                          isSilenced: isSilenced,
+                          onEditingChanged: onEditingChanged)
+                IconButton(symbol: "scope",
+                           label: isSolo ? "Przywróć pozostałe aplikacje" : "Tylko ta aplikacja: \(app.name)",
+                           isOn: isSolo,
+                           action: onSolo)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.top, 12)

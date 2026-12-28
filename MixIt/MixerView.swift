@@ -19,7 +19,13 @@ struct MixerView: View {
                     if model.isDenied { permissionNotice }
                     if !failedNames.isEmpty { failureNotice }
                     ForEach(playing) { app in
-                        PlayingCard(app: app, volume: volume(of: app), onEditingChanged: model.setEditing)
+                        PlayingCard(app: app,
+                                    volume: volume(of: app),
+                                    isSilenced: model.isSilenced(app),
+                                    isSolo: model.soloID == app.id,
+                                    onEditingChanged: model.setEditing,
+                                    onMute: { model.toggleMute(app) },
+                                    onSolo: { model.toggleSolo(app) })
                             .transition(.blurReplace)
                     }
                     .entrance(0, isShown: panel.isShown)
@@ -55,7 +61,13 @@ struct MixerView: View {
     private var silentCard: some View {
         VStack(spacing: 0) {
             ForEach(silent) { app in
-                SilentRow(app: app, volume: volume(of: app), onEditingChanged: model.setEditing)
+                SilentRow(app: app,
+                          volume: volume(of: app),
+                          isSilenced: model.isSilenced(app),
+                          isSolo: model.soloID == app.id,
+                          onEditingChanged: model.setEditing,
+                          onMute: { model.toggleMute(app) },
+                          onSolo: { model.toggleSolo(app) })
             }
         }
         .padding(.vertical, 4)
