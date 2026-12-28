@@ -20,6 +20,7 @@ final class MixerModel: ObservableObject {
     @Published private(set) var apps: [MixerApp] = []
     @Published private(set) var volumes: [String: Double] = [:]
     @Published private(set) var muted: Set<String> = []
+    @Published private(set) var profiles: [Profile] = []
     @Published private(set) var soloID: String?
     @Published private(set) var isDenied = false
     @Published private(set) var failedApps: Set<String> = []
@@ -38,6 +39,7 @@ final class MixerModel: ObservableObject {
     init() {
         volumes = store.volumes
         muted = store.muted
+        profiles = store.profiles
         for selector in [kAudioHardwarePropertyProcessObjectList, kAudioHardwarePropertyDefaultOutputDevice] {
             systemListeners.append(AudioListener(selector, of: AudioObject.system) { [weak self] in self?.refresh() })
         }
@@ -87,6 +89,43 @@ final class MixerModel: ObservableObject {
         } else {
             updateTaps()
         }
+    }
+
+    func isActive(_ profile: Profile) -> Bool {
+        soloID == nil && muted == profile.muted && MixerStore.adjusted(volumes) == profile.volumes
+    }
+
+    func apply(_ profile: Profile) {
+        volumes = profile.volumes
+        muted = profile.muted
+        soloID = nil
+        failedApps.removeAll()
+        store.volumes = volumes
+        store.muted = muted
+        refresh()
+    }
+
+    func addProfile(named name: String) {
+        profiles.append(Profile(name: name, volumes: MixerStore.adjusted(volumes), muted: muted))
+        store.profiles = profiles
+    }
+
+    func update(_ profile: Profile) {
+        guard let index = profiles.firstIndex(where: { $0.id == profile.id }) else { return }
+        profiles[index].volumes = MixerStore.adjusted(volumes)
+        profiles[index].muted = muted
+        store.profiles = profiles
+    }
+
+    func renameProfile(_ id: UUID, to name: String) {
+        guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
+        profiles[index].name = name
+        store.profiles = profiles
+    }
+
+    func delete(_ profile: Profile) {
+        profiles.removeAll { $0.id == profile.id }
+        store.profiles = profiles
     }
 
     func setMetering(_ isMetering: Bool) {

@@ -21,6 +21,8 @@ struct MixerView: View {
                     if !failedNames.isEmpty { failureNotice }
                     OutputCard(output: output)
                         .entrance(0, isShown: panel.isShown)
+                    ProfileBar(model: model)
+                        .entrance(1, isShown: panel.isShown)
                     ForEach(playing) { app in
                         PlayingCard(app: app,
                                     meter: model.meter,
@@ -32,10 +34,10 @@ struct MixerView: View {
                                     onSolo: { model.toggleSolo(app) })
                             .transition(.blurReplace)
                     }
-                    .entrance(1, isShown: panel.isShown)
+                    .entrance(2, isShown: panel.isShown)
                     if !silent.isEmpty {
                         silentCard
-                            .entrance(2, isShown: panel.isShown)
+                            .entrance(3, isShown: panel.isShown)
                     }
                     if model.apps.isEmpty {
                         notice { Text("Otwórz aplikację, a pojawi się tu jej suwak.").foregroundStyle(.secondary) }
@@ -48,7 +50,7 @@ struct MixerView: View {
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: min(contentHeight, max(availableHeight - 90, 200)))
             footer
-                .entrance(3, isShown: panel.isShown)
+                .entrance(4, isShown: panel.isShown)
         }
         .padding(12)
         .frame(width: 340)
