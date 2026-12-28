@@ -5,6 +5,7 @@ struct OutputDevice: Identifiable, Equatable {
     private static let headphonesSource: UInt32 = 0x6864_706E
 
     let id: AudioObjectID
+    let uid: String
     let name: String
     let symbol: String
 
@@ -15,9 +16,10 @@ struct OutputDevice: Identifiable, Equatable {
     init?(id: AudioObjectID) {
         let scope = kAudioDevicePropertyScopeOutput
         guard AudioObject.read(kAudioDevicePropertyDeviceCanBeDefaultDevice, of: id, initial: UInt32(0), scope: scope) == 1,
-              let uid = AudioObject.readString(kAudioDevicePropertyDeviceUID, of: id), !uid.hasPrefix(Self.privateUIDPrefix),
+              let uid = AudioObject.uid(of: id), !uid.hasPrefix(Self.privateUIDPrefix),
               let name = AudioObject.readString(kAudioObjectPropertyName, of: id) else { return nil }
         self.id = id
+        self.uid = uid
         self.name = name
         let source = AudioObject.read(kAudioDevicePropertyDataSource, of: id, initial: UInt32(0), scope: scope)
         let transport = AudioObject.read(kAudioDevicePropertyTransportType, of: id, initial: UInt32(0))

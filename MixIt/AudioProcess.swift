@@ -1,11 +1,32 @@
 import AppKit
 import CoreAudio
 
+struct RunningApp {
+    let app: NSRunningApplication
+    let id: String
+    let pid: pid_t
+    let folder: String?
+    let isRegular: Bool
+
+    static func all() -> [RunningApp] {
+        NSWorkspace.shared.runningApplications.filter { $0.processIdentifier != getpid() }.map(RunningApp.init)
+    }
+
+    private init(_ app: NSRunningApplication) {
+        self.app = app
+        pid = app.processIdentifier
+        id = app.bundleIdentifier ?? "pid.\(pid)"
+        folder = app.bundleURL.map { $0.path + "/" }
+        isRegular = app.activationPolicy == .regular
+    }
+}
+
 struct AudioProcess: Equatable {
     let id: AudioObjectID
     let pid: pid_t
     let isPlaying: Bool
     let isRecording: Bool
+    let outputs: [AudioObjectID]
 
     static func all() -> [AudioProcess] {
         AudioObject.readIDs(kAudioHardwarePropertyProcessObjectList, of: AudioObject.system).compactMap { id in
@@ -13,26 +34,27 @@ struct AudioProcess: Equatable {
                   pid > 0, pid != getpid() else { return nil }
             let isPlaying = AudioObject.read(kAudioProcessPropertyIsRunningOutput, of: id, initial: UInt32(0)) == 1
             let isRecording = AudioObject.read(kAudioProcessPropertyIsRunningInput, of: id, initial: UInt32(0)) == 1
-            return AudioProcess(id: id, pid: pid, isPlaying: isPlaying, isRecording: isRecording)
+            let outputs = isPlaying
+                ? AudioObject.readIDs(kAudioProcessPropertyDevices, of: id, scope: kAudioObjectPropertyScopeOutput)
+                : []
+            return AudioProcess(id: id, pid: pid, isPlaying: isPlaying, isRecording: isRecording, outputs: outputs)
         }
     }
 
-    func owner(among apps: [NSRunningApplication]) -> NSRunningApplication? {
+    func owner(among apps: [RunningApp]) -> RunningApp? {
         let path = Self.path(of: pid)
         let responsible = Self.responsiblePID(for: pid)
+        func contains(_ app: RunningApp) -> Bool {
+            guard let path, let folder = app.folder else { return false }
+            return path.hasPrefix(folder)
+        }
         let candidates = [
-            apps.first { $0.processIdentifier == pid },
-            apps.first { app in
-                guard let path, let bundle = app.bundleURL?.path else { return false }
-                return path.hasPrefix(bundle + "/")
-            },
-            apps.first { app in
-                guard let path, app.activationPolicy == .regular, let bundle = app.bundleURL?.path else { return false }
-                return path.hasPrefix(bundle + "/")
-            },
-            apps.first { $0.processIdentifier == responsible }
+            apps.first { $0.pid == pid },
+            apps.first(where: contains),
+            apps.first { $0.isRegular && contains($0) },
+            apps.first { $0.pid == responsible }
         ].compactMap { $0 }
-        return candidates.first { $0.activationPolicy == .regular } ?? candidates.first
+        return candidates.first(where: \.isRegular) ?? candidates.first
     }
 
     private static func path(of pid: pid_t) -> String? {

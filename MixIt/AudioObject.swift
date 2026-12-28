@@ -28,8 +28,17 @@ enum AudioObject {
         return value?.takeRetainedValue() as String?
     }
 
-    static func readIDs(_ selector: AudioObjectPropertySelector, of id: AudioObjectID) -> [AudioObjectID] {
+    static func readDictionary(_ selector: AudioObjectPropertySelector, of id: AudioObjectID) -> [String: Any]? {
         var property = address(selector)
+        var value: Unmanaged<CFDictionary>?
+        var size = UInt32(MemoryLayout<Unmanaged<CFDictionary>?>.size)
+        guard AudioObjectGetPropertyData(id, &property, 0, nil, &size, &value) == noErr else { return nil }
+        return value?.takeRetainedValue() as? [String: Any]
+    }
+
+    static func readIDs(_ selector: AudioObjectPropertySelector, of id: AudioObjectID,
+                        scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> [AudioObjectID] {
+        var property = address(selector, scope: scope)
         var size: UInt32 = 0
         guard AudioObjectGetPropertyDataSize(id, &property, 0, nil, &size) == noErr, size > 0 else { return [] }
         var ids = [AudioObjectID](repeating: 0, count: Int(size) / MemoryLayout<AudioObjectID>.size)
@@ -59,7 +68,22 @@ enum AudioObject {
     }
 
     static func defaultOutputUID() -> String? {
-        defaultOutput().flatMap { readString(kAudioDevicePropertyDeviceUID, of: $0) }
+        defaultOutput().flatMap(uid)
+    }
+
+    static func uid(of device: AudioObjectID) -> String? {
+        readString(kAudioDevicePropertyDeviceUID, of: device)
+    }
+
+    static func device(withUID uid: String) -> AudioObjectID? {
+        var property = address(kAudioHardwarePropertyTranslateUIDToDevice)
+        var uid = uid as CFString
+        var id = AudioObjectID(kAudioObjectUnknown)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        let status = withUnsafePointer(to: &uid) {
+            AudioObjectGetPropertyData(system, &property, UInt32(MemoryLayout<CFString>.size), $0, &size, &id)
+        }
+        return status == noErr && id != kAudioObjectUnknown ? id : nil
     }
 }
 

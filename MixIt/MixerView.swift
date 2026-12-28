@@ -7,6 +7,7 @@ struct MixerView: View {
     @ObservedObject var panel: PanelState
     let availableHeight: CGFloat
     @State private var contentHeight: CGFloat = 0
+    @State private var openID: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let settings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")!
@@ -20,20 +21,26 @@ struct MixerView: View {
                 VStack(spacing: 8) {
                     if model.isDenied { permissionNotice }
                     if !failedNames.isEmpty { failureNotice }
-                    OutputCard(output: output)
+                    OutputCard(output: output, routedUIDs: model.routedUIDs)
                         .entrance(0, isShown: panel.isShown)
                     ProfileBar(model: model)
                         .entrance(1, isShown: panel.isShown)
                     ForEach(playing) { app in
                         PlayingCard(app: app,
                                     meter: model.meter,
+                                    output: output,
                                     volume: volume(of: app),
                                     isSilenced: model.isSilenced(app),
                                     isSolo: model.soloID == app.id,
                                     isDucked: model.isDucked(app),
+                                    choice: model.output(of: app),
+                                    isConnected: model.isOutputConnected(app),
+                                    isOpen: openID == app.id,
+                                    toggle: { toggle(app) },
                                     onEditingChanged: model.setEditing,
                                     onMute: { model.toggleMute(app) },
-                                    onSolo: { model.toggleSolo(app) })
+                                    onSolo: { model.toggleSolo(app) },
+                                    onOutput: { select($0, for: app) })
                             .transition(.blurReplace)
                     }
                     .entrance(2, isShown: panel.isShown)
@@ -74,12 +81,18 @@ struct MixerView: View {
         VStack(spacing: 0) {
             ForEach(silent) { app in
                 SilentRow(app: app,
+                          output: output,
                           volume: volume(of: app),
                           isSilenced: model.isSilenced(app),
                           isSolo: model.soloID == app.id,
+                          choice: model.output(of: app),
+                          isConnected: model.isOutputConnected(app),
+                          isOpen: openID == app.id,
+                          toggle: { toggle(app) },
                           onEditingChanged: model.setEditing,
                           onMute: { model.toggleMute(app) },
-                          onSolo: { model.toggleSolo(app) })
+                          onSolo: { model.toggleSolo(app) },
+                          onOutput: { select($0, for: app) })
             }
         }
         .padding(.vertical, 4)
@@ -108,7 +121,7 @@ struct MixerView: View {
     }
 
     private var failureNotice: some View {
-        notice { Text("Nie udało się zmienić głośności: \(failedNames). Przesuń suwak jeszcze raz.") }
+        notice { Text("Nie udało się zmienić dźwięku: \(failedNames). Przesuń suwak albo wybierz wyjście jeszcze raz.") }
     }
 
     private func notice(@ViewBuilder content: () -> some View) -> some View {
@@ -122,6 +135,18 @@ struct MixerView: View {
 
     private var failedNames: String {
         model.apps.filter { model.failedApps.contains($0.id) }.map(\.name).formatted(.list(type: .and))
+    }
+
+    private var spring: Animation {
+        reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.42, bounce: 0.22)
+    }
+
+    private func toggle(_ app: MixerApp) {
+        withAnimation(spring) { openID = openID == app.id ? nil : app.id }
+    }
+
+    private func select(_ device: OutputDevice?, for app: MixerApp) {
+        withAnimation(spring) { model.setOutput(device, of: app) }
     }
 
     private func volume(of app: MixerApp) -> Binding<Double> {

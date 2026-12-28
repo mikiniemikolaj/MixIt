@@ -3,6 +3,7 @@ import Foundation
 struct MixerStore {
     private static let volumesKey = "volumes"
     private static let mutedKey = "muted"
+    private static let outputsKey = "outputs"
     private static let profilesKey = "profiles"
     private static let duckingKey = "ducking"
     let defaults: UserDefaults
@@ -25,30 +26,36 @@ struct MixerStore {
         nonmutating set { defaults.set(newValue.filter(Self.isPermanent).sorted(), forKey: Self.mutedKey) }
     }
 
+    var outputs: [String: OutputChoice] {
+        get { read(Self.outputsKey) ?? [:] }
+        nonmutating set { write(Self.permanent(newValue), Self.outputsKey) }
+    }
+
     var profiles: [Profile] {
-        get {
-            guard let data = defaults.data(forKey: Self.profilesKey) else { return [] }
-            return (try? JSONDecoder().decode([Profile].self, from: data)) ?? []
-        }
-        nonmutating set {
-            guard let data = try? JSONEncoder().encode(newValue) else { return }
-            defaults.set(data, forKey: Self.profilesKey)
-        }
+        get { read(Self.profilesKey) ?? [] }
+        nonmutating set { write(newValue, Self.profilesKey) }
     }
 
     var ducking: Ducking {
-        get {
-            guard let data = defaults.data(forKey: Self.duckingKey) else { return Ducking() }
-            return (try? JSONDecoder().decode(Ducking.self, from: data)) ?? Ducking()
-        }
-        nonmutating set {
-            guard let data = try? JSONEncoder().encode(newValue) else { return }
-            defaults.set(data, forKey: Self.duckingKey)
-        }
+        get { read(Self.duckingKey) ?? Ducking() }
+        nonmutating set { write(newValue, Self.duckingKey) }
+    }
+
+    private func read<Value: Decodable>(_ key: String) -> Value? {
+        defaults.data(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: $0) }
+    }
+
+    private func write(_ value: some Encodable, _ key: String) {
+        guard let data = try? JSONEncoder().encode(value) else { return }
+        defaults.set(data, forKey: key)
     }
 
     static func adjusted(_ volumes: [String: Double]) -> [String: Double] {
-        volumes.filter { $0.value < 1 && isPermanent($0.key) }
+        permanent(volumes).filter { $0.value < 1 }
+    }
+
+    static func permanent<Value>(_ values: [String: Value]) -> [String: Value] {
+        values.filter { isPermanent($0.key) }
     }
 
     private static func isPermanent(_ id: String) -> Bool {

@@ -1,134 +1,73 @@
-import CoreAudio
 import Foundation
 
 final class AppTap {
-    let processes: [AudioObjectID]
-    let outputUID: String
-    let isMonitor: Bool
+    let source: AudioRoute.Source
 
-    private var tapID = AudioObjectID(kAudioObjectUnknown)
-    private var deviceID = AudioObjectID(kAudioObjectUnknown)
-    private var procID: AudioDeviceIOProcID?
-    private var isRunning = false
-    private let gain: UnsafeMutablePointer<Float>
+    private let route: AudioRoute
+    private let queue = DispatchQueue(label: "pl.michal.MixIt.tap", qos: .userInitiated)
+    private let onFailure: (AppTap) -> Void
+    private var isPlaying: Bool?
+    private var replaced: [AppTap] = []
 
-    init?(processes: [AudioObjectID], outputUID: String, volume: Double, isMonitor: Bool) {
-        self.processes = processes
-        self.outputUID = outputUID
-        self.isMonitor = isMonitor
-        gain = .allocate(capacity: 3)
-        gain[0] = Self.gain(for: volume)
-        gain[1] = gain[0]
-        gain[2] = 0
-        guard build() else { return nil }
+    private static let fade: useconds_t = 30_000
+    private static let idleTime = 3.0
+
+    init(_ source: AudioRoute.Source, replacing previous: AppTap?, onFailure: @escaping (AppTap) -> Void) {
+        self.source = source
+        self.onFailure = onFailure
+        route = AudioRoute(source)
+        if let previous { replaced = [previous] + previous.replaced }
     }
 
     deinit {
-        setRunning(false)
-        if let procID { AudioDeviceDestroyIOProcID(deviceID, procID) }
-        if deviceID != kAudioObjectUnknown { AudioHardwareDestroyAggregateDevice(deviceID) }
-        if tapID != kAudioObjectUnknown { AudioHardwareDestroyProcessTap(tapID) }
-        gain.deallocate()
+        queue.async { [route] in withExtendedLifetime(route) {} }
     }
 
     func setVolume(_ volume: Double) {
-        gain[0] = Self.gain(for: volume)
+        route.state.pointee.volume = Float(volume * volume)
+        replaced.forEach { $0.setVolume(volume) }
     }
 
     func takePeak() -> Float {
-        let peak = gain[2]
-        gain[2] = 0
+        let peak = route.state.pointee.peak
+        route.state.pointee.peak = 0
         return peak
     }
 
-    @discardableResult
-    func setRunning(_ running: Bool) -> Bool {
-        guard running != isRunning, let procID else { return true }
-        let status = running ? AudioDeviceStart(deviceID, procID) : AudioDeviceStop(deviceID, procID)
-        guard status == noErr else { return false }
-        isRunning = running
-        return true
-    }
-
-    private static func gain(for volume: Double) -> Float {
-        Float(volume * volume)
-    }
-
-    private func build() -> Bool {
-        let description = CATapDescription(stereoMixdownOfProcesses: processes)
-        description.name = "MixIt"
-        description.isPrivate = true
-        description.muteBehavior = isMonitor ? .unmuted : .muted
-        guard AudioHardwareCreateProcessTap(description, &tapID) == noErr else { return false }
-
-        let composition: [String: Any] = [
-            kAudioAggregateDeviceNameKey: "MixIt",
-            kAudioAggregateDeviceUIDKey: OutputDevice.privateUIDPrefix + UUID().uuidString,
-            kAudioAggregateDeviceMainSubDeviceKey: outputUID,
-            kAudioAggregateDeviceIsPrivateKey: true,
-            kAudioAggregateDeviceIsStackedKey: false,
-            kAudioAggregateDeviceSubDeviceListKey: [
-                [kAudioSubDeviceUIDKey: outputUID, kAudioSubDeviceInputChannelsKey: 0]
-            ],
-            kAudioAggregateDeviceTapListKey: [
-                [kAudioSubTapUIDKey: description.uuid.uuidString, kAudioSubTapDriftCompensationKey: true]
-            ]
-        ]
-        guard AudioHardwareCreateAggregateDevice(composition as CFDictionary, &deviceID) == noErr else { return false }
-
-        let gain = gain
-        let isMonitor = isMonitor
-        let status = AudioDeviceCreateIOProcIDWithBlock(&procID, deviceID, nil) { _, input, _, output, _ in
-            Self.render(input: input, output: output, gain: gain, isMonitor: isMonitor)
-        }
-        return status == noErr
-    }
-
-    private static func render(input: UnsafePointer<AudioBufferList>,
-                               output: UnsafeMutablePointer<AudioBufferList>,
-                               gain: UnsafeMutablePointer<Float>,
-                               isMonitor: Bool) {
-        let outputs = UnsafeMutableAudioBufferListPointer(output)
-        for buffer in outputs {
-            if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
-        }
-        let inputs = UnsafeMutableAudioBufferListPointer(UnsafeMutablePointer(mutating: input))
-        guard let source = inputs.last,
-              source.mNumberChannels > 0,
-              let samples = source.mData?.assumingMemoryBound(to: Float.self) else { return }
-
-        let sourceChannels = Int(source.mNumberChannels)
-        let frames = Int(source.mDataByteSize) / MemoryLayout<Float>.size / sourceChannels
-        guard frames > 0 else { return }
-        var peak = gain[2]
-        for index in 0..<frames * sourceChannels {
-            peak = max(peak, abs(samples[index]))
-        }
-        gain[2] = peak
-        guard !isMonitor else { return }
-
-        let start = gain[1]
-        let target = gain[0]
-        let step = (target - start) / Float(frames)
-        gain[1] = target
-
-        let totalChannels = outputs.reduce(0) { $0 + Int($1.mNumberChannels) }
-        var firstChannel = 0
-        for buffer in outputs {
-            let channels = Int(buffer.mNumberChannels)
-            defer { firstChannel += channels }
-            guard channels > 0, let data = buffer.mData?.assumingMemoryBound(to: Float.self) else { continue }
-            let count = min(frames, Int(buffer.mDataByteSize) / MemoryLayout<Float>.size / channels)
-            for channel in 0..<channels where firstChannel + channel < 2 {
-                let side = min(firstChannel + channel, sourceChannels - 1)
-                for frame in 0..<count {
-                    var sample = samples[frame * sourceChannels + side]
-                    if totalChannels == 1, sourceChannels > 1 {
-                        sample = (sample + samples[frame * sourceChannels + 1]) / 2
-                    }
-                    data[frame * channels + channel] = sample * (start + step * Float(frame + 1))
+    func setPlaying(_ isPlaying: Bool) {
+        guard isPlaying != self.isPlaying else { return }
+        self.isPlaying = isPlaying
+        queue.async { [route, source, replaced, weak self] in
+            let isReady = Self.prepare(route, source, isPlaying: isPlaying, replacing: replaced)
+            if isReady, !source.isMonitor, !replaced.isEmpty {
+                replaced.forEach { $0.route.state.pointee.isRetired = true }
+                usleep(Self.fade)
+            }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                if isReady {
+                    self.replaced.removeAll { tap in replaced.contains { $0 === tap } }
+                } else {
+                    self.onFailure(self)
                 }
             }
         }
+        guard !isPlaying else { return }
+        queue.asyncAfter(deadline: .now() + Self.idleTime) { [weak route] in
+            if let route, !route.isNeeded { route.stop() }
+        }
+    }
+
+    private static func prepare(_ route: AudioRoute, _ source: AudioRoute.Source, isPlaying: Bool, replacing replaced: [AppTap]) -> Bool {
+        route.isNeeded = isPlaying
+        guard route.capture() else { return false }
+        if !source.isMonitor, let previous = replaced.first, previous.source.isMonitor {
+            previous.route.state.pointee.isAudible = true
+        }
+        guard route.build() else { return false }
+        if replaced.isEmpty { route.state.pointee.isAudible = !source.isMonitor }
+        guard !isPlaying || (route.start() && route.waitUntilLive()) else { return false }
+        route.state.pointee.isAudible = !source.isMonitor
+        return true
     }
 }

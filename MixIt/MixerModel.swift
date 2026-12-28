@@ -8,10 +8,11 @@ struct MixerApp: Identifiable, Equatable {
     let artwork: AppArtwork
     let processes: [AudioObjectID]
     let isPlaying: Bool
+    let ownOutputUID: String?
 
     static func == (left: MixerApp, right: MixerApp) -> Bool {
-        left.id == right.id && left.name == right.name
-            && left.processes == right.processes && left.isPlaying == right.isPlaying
+        left.id == right.id && left.name == right.name && left.processes == right.processes
+            && left.isPlaying == right.isPlaying && left.ownOutputUID == right.ownOutputUID
     }
 }
 
@@ -20,12 +21,13 @@ final class MixerModel: ObservableObject {
     @Published private(set) var apps: [MixerApp] = []
     @Published private(set) var volumes: [String: Double] = [:]
     @Published private(set) var muted: Set<String> = []
+    @Published private(set) var outputs: [String: OutputChoice] = [:]
     @Published private(set) var profiles: [Profile] = []
     @Published var ducking = Ducking() {
         didSet {
             guard ducking != oldValue else { return }
             store.ducking = ducking
-            isEditing ? updateTaps() : refresh()
+            isEditing ? updateTaps() : update()
         }
     }
     @Published private(set) var isDucking = false
@@ -40,6 +42,11 @@ final class MixerModel: ObservableObject {
     private var processListeners: [AudioObjectID: [AudioListener]] = [:]
     private var workspaceObserver: NSKeyValueObservation?
     private var artworks: [String: AppArtwork] = [:]
+    private var running: [RunningApp] = []
+    private var processes: [String: [AudioProcess]] = [:]
+    private var ownOutputUIDs: [String: String] = [:]
+    @Published private var connectedUIDs: Set<String> = []
+    private var failures: Set<AudioRoute.Source> = []
     private var isRequesting = false
     private var isEditing = false
     private var isMetering = false
@@ -47,14 +54,19 @@ final class MixerModel: ObservableObject {
     init() {
         volumes = store.volumes
         muted = store.muted
+        outputs = store.outputs
         profiles = store.profiles
         ducking = store.ducking
         for selector in [kAudioHardwarePropertyProcessObjectList, kAudioHardwarePropertyDefaultOutputDevice] {
             systemListeners.append(AudioListener(selector, of: AudioObject.system) { [weak self] in self?.refresh() })
         }
+        systemListeners.append(AudioListener(kAudioHardwarePropertyDevices, of: AudioObject.system) { [weak self] in
+            if self?.refreshDevices() == true { self?.refresh() }
+        })
         workspaceObserver = NSWorkspace.shared.observe(\.runningApplications) { [weak self] _, _ in
             DispatchQueue.main.async { self?.refresh() }
         }
+        refreshDevices()
         refresh()
     }
 
@@ -70,8 +82,27 @@ final class MixerModel: ObservableObject {
         isDucking && !isSilenced(app) && ducking.level(for: app.id) < 1
     }
 
+    func output(of app: MixerApp) -> OutputChoice? {
+        outputs[app.id]
+    }
+
+    var routedUIDs: Set<String> {
+        Set(apps.compactMap { outputs[$0.id]?.uid })
+    }
+
+    func isOutputConnected(_ app: MixerApp) -> Bool {
+        chosenUID(for: app.id) != nil
+    }
+
+    func setOutput(_ device: OutputDevice?, of app: MixerApp) {
+        outputs[app.id] = device.map(OutputChoice.init)
+        store.outputs = outputs
+        retry(app)
+        update()
+    }
+
     func toggleMute(_ app: MixerApp) {
-        failedApps.remove(app.id)
+        retry(app)
         if isSilenced(app) {
             unsilence(app)
         } else {
@@ -79,15 +110,15 @@ final class MixerModel: ObservableObject {
             if soloID == app.id { soloID = nil }
         }
         store.muted = muted
-        refresh()
+        update()
     }
 
     func toggleSolo(_ app: MixerApp) {
-        failedApps.removeAll()
+        retryAll()
         soloID = soloID == app.id ? nil : app.id
         if soloID != nil { muted.remove(app.id) }
         store.muted = muted
-        refresh()
+        update()
     }
 
     func setVolume(_ volume: Double, of app: MixerApp) {
@@ -96,9 +127,9 @@ final class MixerModel: ObservableObject {
             updateTaps()
         }
         volumes[app.id] = min(max(volume, 0), 1)
-        failedApps.remove(app.id)
-        if let tap = taps[app.id], !tap.isMonitor {
-            tap.setVolume(volume)
+        retry(app)
+        if let tap = taps[app.id], !tap.source.isMonitor {
+            tap.setVolume(outputVolume(of: app.id))
         } else {
             updateTaps()
         }
@@ -106,20 +137,26 @@ final class MixerModel: ObservableObject {
 
     func isActive(_ profile: Profile) -> Bool {
         soloID == nil && muted == profile.muted && MixerStore.adjusted(volumes) == profile.volumes
+            && (profile.outputs == nil || profile.outputs == MixerStore.permanent(outputs))
     }
 
     func apply(_ profile: Profile) {
         volumes = profile.volumes
         muted = profile.muted
+        outputs = profile.outputs ?? outputs
         soloID = nil
-        failedApps.removeAll()
+        retryAll()
         store.volumes = volumes
         store.muted = muted
-        refresh()
+        store.outputs = outputs
+        update()
     }
 
     func addProfile(named name: String) {
-        profiles.append(Profile(name: name, volumes: MixerStore.adjusted(volumes), muted: muted))
+        profiles.append(Profile(name: name,
+                                volumes: MixerStore.adjusted(volumes),
+                                muted: muted,
+                                outputs: MixerStore.permanent(outputs)))
         store.profiles = profiles
     }
 
@@ -127,6 +164,7 @@ final class MixerModel: ObservableObject {
         guard let index = profiles.firstIndex(where: { $0.id == profile.id }) else { return }
         profiles[index].volumes = MixerStore.adjusted(volumes)
         profiles[index].muted = muted
+        profiles[index].outputs = MixerStore.permanent(outputs)
         store.profiles = profiles
     }
 
@@ -162,33 +200,41 @@ final class MixerModel: ObservableObject {
 
     func refresh() {
         guard !isEditing else { return }
-        let running = NSWorkspace.shared.runningApplications.filter { $0.processIdentifier != getpid() }
-        let processes = AudioProcess.all()
-        observe(processes)
+        running = RunningApp.all()
+        refreshProcesses()
+    }
 
-        var owned: [String: [AudioProcess]] = [:]
-        for process in processes {
+    private func refreshProcesses() {
+        guard !isEditing else { return }
+        let all = AudioProcess.all()
+        observe(all)
+        processes = [:]
+        for process in all {
             guard let owner = process.owner(among: running) else { continue }
-            owned[Self.id(of: owner), default: []].append(process)
+            processes[owner.id, default: []].append(process)
         }
+        update()
+    }
 
-        let isDucking = ducking.isTriggered(playing: Set(owned.filter { $0.value.contains(where: \.isPlaying) }.keys),
-                                            recording: Set(owned.filter { $0.value.contains(where: \.isRecording) }.keys))
+    private func update() {
+        let isDucking = ducking.isTriggered(playing: Set(processes.filter { $0.value.contains(where: \.isPlaying) }.keys),
+                                            recording: Set(processes.filter { $0.value.contains(where: \.isRecording) }.keys))
         if self.isDucking != isDucking { self.isDucking = isDucking }
 
         var seen: Set<String> = []
         var apps: [MixerApp] = []
-        for app in running {
-            let id = Self.id(of: app)
-            let processes = owned[id] ?? []
+        for runningApp in running {
+            let id = runningApp.id, app = runningApp.app
+            let processes = processes[id] ?? []
             let isPlaying = processes.contains(where: \.isPlaying)
-            let isAdjusted = ((volumes[id] ?? 1) < 1 || muted.contains(id)) && !processes.isEmpty
-            guard app.activationPolicy == .regular || isPlaying || isAdjusted, seen.insert(id).inserted else { continue }
+            let isAdjusted = ((volumes[id] ?? 1) < 1 || muted.contains(id) || outputs[id] != nil) && !processes.isEmpty
+            guard runningApp.isRegular || isPlaying || isAdjusted, seen.insert(id).inserted else { continue }
             apps.append(MixerApp(id: id,
                                  name: app.localizedName ?? id,
                                  artwork: artwork(for: app, id: id),
                                  processes: processes.map(\.id).sorted(),
-                                 isPlaying: isPlaying))
+                                 isPlaying: isPlaying,
+                                 ownOutputUID: ownOutputUID(of: id, playingOn: processes.flatMap(\.outputs))))
         }
         apps.sort {
             $0.isPlaying != $1.isPlaying ? $0.isPlaying : $0.name.localizedStandardCompare($1.name) == .orderedAscending
@@ -198,6 +244,15 @@ final class MixerModel: ObservableObject {
         updateTaps()
     }
 
+    @discardableResult
+    private func refreshDevices() -> Bool {
+        let connectedUIDs = Set(OutputDevice.all().map(\.uid))
+        guard self.connectedUIDs != connectedUIDs else { return false }
+        self.connectedUIDs = connectedUIDs
+        retryAll()
+        return true
+    }
+
     private func artwork(for app: NSRunningApplication, id: String) -> AppArtwork {
         if let artwork = artworks[id] { return artwork }
         let artwork = AppArtwork(icon: app.icon ?? NSWorkspace.shared.icon(for: .application))
@@ -205,35 +260,69 @@ final class MixerModel: ObservableObject {
         return artwork
     }
 
+    private func ownOutputUID(of id: String, playingOn devices: [AudioObjectID]) -> String? {
+        if !devices.isEmpty {
+            let isDefault = AudioObject.defaultOutput().map(devices.contains) ?? false
+            ownOutputUIDs[id] = isDefault ? nil : AudioObject.uid(of: devices[0])
+        }
+        return ownOutputUIDs[id].flatMap { AudioObject.device(withUID: $0) == nil ? nil : $0 }
+    }
+
     private func updateTaps() {
-        let adjusted = apps.filter { outputVolume(of: $0.id) < 1 && !$0.processes.isEmpty }
-        let adjustedIDs = Set(adjusted.map(\.id))
-        let monitored = isMetering && AudioPermission.status == .granted
-            ? apps.filter { $0.isPlaying && !adjustedIDs.contains($0.id) }
-            : []
-        let tappedIDs = adjustedIDs.union(monitored.map(\.id))
-        for id in taps.keys where !tappedIDs.contains(id) { taps[id] = nil }
-        if adjusted.isEmpty { isDenied = false }
-        guard !tappedIDs.isEmpty else { return }
-        guard isAllowed(), let output = AudioObject.defaultOutputUID() else {
-            taps.removeAll()
-            return
+        let defaultUID = AudioObject.defaultOutputUID()
+        var sources: [String: AudioRoute.Source] = [:]
+        for app in apps where !app.processes.isEmpty {
+            guard let ownUID = app.ownOutputUID ?? defaultUID else { continue }
+            sources[app.id] = activeSource(for: app, ownUID: ownUID) ?? monitorSource(for: app, ownUID: ownUID)
         }
-        for app in adjusted + monitored where !failedApps.contains(app.id) {
-            let isMonitor = !adjustedIDs.contains(app.id)
-            if let tap = taps[app.id], tap.processes != app.processes || tap.outputUID != output || tap.isMonitor != isMonitor {
-                taps[app.id] = nil
-            }
-            let volume = outputVolume(of: app.id)
-            let tap = taps[app.id] ?? AppTap(processes: app.processes, outputUID: output, volume: volume, isMonitor: isMonitor)
-            tap?.setVolume(volume)
-            if let tap, tap.setRunning(app.isPlaying) {
-                taps[app.id] = tap
-            } else {
-                taps[app.id] = nil
-                if !isMonitor { failedApps.insert(app.id) }
-            }
+        let needsAccess = sources.values.contains { !$0.isMonitor }
+        if !needsAccess { isDenied = false }
+        if needsAccess ? !isAllowed() : AudioPermission.status != .granted { sources = [:] }
+
+        for id in taps.keys where sources[id] == nil { taps[id] = nil }
+        for app in apps {
+            guard let source = sources[app.id] else { continue }
+            let current = taps[app.id]
+            let tap = current?.source == source ? current : nil
+            let next = tap ?? AppTap(source, replacing: current) { [weak self] in self?.handleFailure(of: $0, id: app.id) }
+            taps[app.id] = next
+            next.setVolume(outputVolume(of: app.id))
+            next.setPlaying(app.isPlaying)
         }
+    }
+
+    private func activeSource(for app: MixerApp, ownUID: String) -> AudioRoute.Source? {
+        let chosenUID = chosenUID(for: app.id)
+        guard outputVolume(of: app.id) < 1 || (chosenUID ?? ownUID) != ownUID else { return nil }
+        return [chosenUID, ownUID].compactMap { $0 }
+            .map { AudioRoute.Source(processes: app.processes, outputUID: $0, isMonitor: false) }
+            .first { !failures.contains($0) }
+    }
+
+    private func monitorSource(for app: MixerApp, ownUID: String) -> AudioRoute.Source? {
+        guard isMetering, app.isPlaying else { return nil }
+        return AudioRoute.Source(processes: app.processes, outputUID: ownUID, isMonitor: true)
+    }
+
+    private func chosenUID(for id: String) -> String? {
+        outputs[id].flatMap { connectedUIDs.contains($0.uid) ? $0.uid : nil }
+    }
+
+    private func handleFailure(of tap: AppTap, id: String) {
+        guard taps[id] === tap else { return }
+        failures.insert(tap.source)
+        if !tap.source.isMonitor { failedApps.insert(id) }
+        updateTaps()
+    }
+
+    private func retry(_ app: MixerApp) {
+        failedApps.remove(app.id)
+        failures = failures.filter { $0.processes != app.processes }
+    }
+
+    private func retryAll() {
+        failedApps.removeAll()
+        failures.removeAll()
     }
 
     private func isSilenced(_ id: String) -> Bool {
@@ -266,13 +355,11 @@ final class MixerModel: ObservableObject {
         let ids = Set(processes.map(\.id))
         for id in processListeners.keys where !ids.contains(id) { processListeners[id] = nil }
         for id in ids where processListeners[id] == nil {
-            processListeners[id] = [kAudioProcessPropertyIsRunningOutput, kAudioProcessPropertyIsRunningInput].map { selector in
-                AudioListener(selector, of: id) { [weak self] in self?.refresh() }
+            processListeners[id] = [(kAudioProcessPropertyIsRunningOutput, kAudioObjectPropertyScopeGlobal),
+                                    (kAudioProcessPropertyIsRunningInput, kAudioObjectPropertyScopeGlobal),
+                                    (kAudioProcessPropertyDevices, kAudioObjectPropertyScopeOutput)].map { selector, scope in
+                AudioListener(selector, of: id, scope: scope) { [weak self] in self?.refreshProcesses() }
             }
         }
-    }
-
-    private static func id(of app: NSRunningApplication) -> String {
-        app.bundleIdentifier ?? "pid.\(app.processIdentifier)"
     }
 }

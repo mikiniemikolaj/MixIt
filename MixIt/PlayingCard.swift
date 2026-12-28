@@ -3,36 +3,34 @@ import SwiftUI
 struct PlayingCard: View {
     let app: MixerApp
     let meter: LevelMeter
+    let output: OutputModel
     @Binding var volume: Double
     let isSilenced: Bool
     let isSolo: Bool
     let isDucked: Bool
+    let choice: OutputChoice?
+    let isConnected: Bool
+    let isOpen: Bool
+    let toggle: () -> Void
     let onEditingChanged: (Bool) -> Void
     let onMute: () -> Void
     let onSolo: () -> Void
+    let onOutput: (OutputDevice?) -> Void
+
+    private var status: String {
+        if isSolo { return "Tylko ta aplikacja" }
+        if isSilenced { return "Wyciszone" }
+        if isDucked { return "Ściszone automatycznie" }
+        guard let choice else { return "Gra teraz" }
+        return isConnected ? choice.name : "\(choice.name): niepodłączone"
+    }
 
     var body: some View {
         VStack(spacing: 6) {
-            HStack(spacing: 10) {
-                Image(nsImage: app.artwork.icon)
-                    .resizable()
-                    .interpolation(.high)
-                    .frame(width: 40, height: 40)
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(app.name)
-                        .font(.system(size: 14, weight: .semibold))
-                    Text(isSolo ? "Tylko ta aplikacja" : isSilenced ? "Wyciszone" : isDucked ? "Ściszone automatycznie" : "Gra teraz")
-                        .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.secondary)
-                }
-                .lineLimit(1)
-                Spacer(minLength: 8)
-                Text(volume, format: .percent.precision(.fractionLength(0)))
-                    .font(.system(size: 22, weight: .semibold, design: .rounded))
-                    .monospacedDigit()
-                    .opacity(isSilenced ? 0.4 : 1)
-            }
+            Button(action: toggle) { header }
+                .buttonStyle(.plain)
+                .accessibilityHint("Wybór wyjścia dźwięku")
+                .accessibilityValue(isOpen ? "rozwinięte" : "zwinięte")
             HStack(spacing: 8) {
                 IconButton(symbol: isSilenced ? "speaker.slash.fill" : "speaker.wave.2.fill",
                            label: isSilenced ? "Włącz dźwięk: \(app.name)" : "Wycisz: \(app.name)",
@@ -51,6 +49,12 @@ struct PlayingCard: View {
                            isOn: isSolo,
                            action: onSolo)
             }
+            if isOpen {
+                OutputPicker(output: output, app: app, choice: choice, tint: app.artwork.tint, onSelect: onOutput)
+                    .padding(.top, 2)
+                    .padding(.bottom, 4)
+                    .transition(.opacity)
+            }
         }
         .padding(.horizontal, 12)
         .padding(.top, 12)
@@ -59,6 +63,30 @@ struct PlayingCard: View {
         .background(.primary.opacity(0.05))
         .clipShape(.rect(cornerRadius: 14))
         .overlay(RoundedRectangle(cornerRadius: 14).strokeBorder(app.artwork.tint.opacity(0.25)))
+    }
+
+    private var header: some View {
+        HStack(spacing: 10) {
+            AppIcon(app: app, side: 40, output: choice, isConnected: isConnected)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(app.name)
+                    .font(.system(size: 14, weight: .semibold))
+                Text(status)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            Spacer(minLength: 8)
+            Text(volume, format: .percent.precision(.fractionLength(0)))
+                .font(.system(size: 22, weight: .semibold, design: .rounded))
+                .monospacedDigit()
+                .opacity(isSilenced ? 0.4 : 1)
+            Image(systemName: "chevron.right")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.tertiary)
+                .rotationEffect(.degrees(isOpen ? 90 : 0))
+        }
+        .contentShape(.rect)
     }
 
     private var backdrop: some View {

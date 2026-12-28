@@ -5,4 +5,5 @@ struct Profile: Codable, Identifiable, Equatable {
     var name: String
     var volumes: [String: Double]
     var muted: Set<String>
+    var outputs: [String: OutputChoice]?
 }

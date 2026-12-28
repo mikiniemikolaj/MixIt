@@ -2,26 +2,39 @@ import SwiftUI
 
 struct SilentRow: View {
     let app: MixerApp
+    let output: OutputModel
     @Binding var volume: Double
     let isSilenced: Bool
     let isSolo: Bool
+    let choice: OutputChoice?
+    let isConnected: Bool
+    let isOpen: Bool
+    let toggle: () -> Void
     let onEditingChanged: (Bool) -> Void
     let onMute: () -> Void
     let onSolo: () -> Void
+    let onOutput: (OutputDevice?) -> Void
     @State private var isHovered = false
 
     var body: some View {
+        VStack(spacing: 0) {
+            row
+            if isOpen {
+                OutputPicker(output: output, app: app, choice: choice, onSelect: onOutput)
+                    .padding(.horizontal, 10)
+                    .padding(.top, 2)
+                    .padding(.bottom, 8)
+                    .transition(.opacity)
+            }
+        }
+    }
+
+    private var row: some View {
         HStack(spacing: 10) {
-            Image(nsImage: app.artwork.icon)
-                .resizable()
-                .interpolation(.high)
-                .frame(width: 26, height: 26)
-                .accessibilityHidden(true)
-            Text(app.name)
-                .font(.system(size: 13, weight: .medium))
-                .lineLimit(1)
-                .minimumScaleFactor(0.85)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            Button(action: toggle) { title }
+                .buttonStyle(.plain)
+                .accessibilityHint("Wybór wyjścia dźwięku")
+                .accessibilityValue(isOpen ? "rozwinięte" : "zwinięte")
             VolumeBar(label: "Głośność: \(app.name)",
                       volume: $volume,
                       height: 6,
@@ -51,6 +64,25 @@ struct SilentRow: View {
             Button(isSilenced ? "Włącz dźwięk" : "Wycisz", action: onMute)
             Button(isSolo ? "Przywróć pozostałe aplikacje" : "Tylko ta aplikacja", action: onSolo)
         }
+    }
+
+    private var title: some View {
+        HStack(spacing: 10) {
+            AppIcon(app: app, side: 26, output: choice, isConnected: isConnected)
+            HStack(spacing: 5) {
+                Text(app.name)
+                    .font(.system(size: 13, weight: .medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.85)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.tertiary)
+                    .rotationEffect(.degrees(isOpen ? 90 : 0))
+                    .opacity(isHovered || isOpen ? 1 : 0)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .contentShape(.rect)
     }
 
     private var showsButton: Bool {
