@@ -28,6 +28,7 @@ final class MixItApp: NSObject, NSApplicationDelegate {
         button.target = self
         button.action = #selector(togglePanel)
         button.sendAction(on: .leftMouseDown)
+        LoginItem.enableOnFirstLaunch()
         hotKeys.start { [weak self] action in self?.perform(action) }
     }
 
