@@ -5,6 +5,7 @@ import SwiftUI
 @MainActor
 final class MixItApp: NSObject, NSApplicationDelegate {
     private let model = MixerModel()
+    private let output = OutputModel()
     private let state = PanelState()
     private var statusItem: NSStatusItem!
     private lazy var panel = makePanel()
@@ -45,7 +46,7 @@ final class MixItApp: NSObject, NSApplicationDelegate {
         let icon = window.convertToScreen(button.convert(button.bounds, to: nil))
         let area = screen.visibleFrame
         let height = icon.minY - area.minY
-        let content = NSHostingView(rootView: MixerView(model: model, panel: state, availableHeight: height))
+        let content = NSHostingView(rootView: MixerView(model: model, output: output, panel: state, availableHeight: height))
         panel.contentView = content
 
         let width = content.fittingSize.width

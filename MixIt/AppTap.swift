@@ -63,7 +63,7 @@ final class AppTap {
 
         let composition: [String: Any] = [
             kAudioAggregateDeviceNameKey: "MixIt",
-            kAudioAggregateDeviceUIDKey: UUID().uuidString,
+            kAudioAggregateDeviceUIDKey: OutputDevice.privateUIDPrefix + UUID().uuidString,
             kAudioAggregateDeviceMainSubDeviceKey: outputUID,
             kAudioAggregateDeviceIsPrivateKey: true,
             kAudioAggregateDeviceIsStackedKey: false,

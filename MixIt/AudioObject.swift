@@ -4,14 +4,16 @@ import Foundation
 enum AudioObject {
     static let system = AudioObjectID(kAudioObjectSystemObject)
 
-    static func address(_ selector: AudioObjectPropertySelector) -> AudioObjectPropertyAddress {
+    static func address(_ selector: AudioObjectPropertySelector,
+                        scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> AudioObjectPropertyAddress {
         AudioObjectPropertyAddress(mSelector: selector,
-                                   mScope: kAudioObjectPropertyScopeGlobal,
+                                   mScope: scope,
                                    mElement: kAudioObjectPropertyElementMain)
     }
 
-    static func read<Value: BitwiseCopyable>(_ selector: AudioObjectPropertySelector, of id: AudioObjectID, initial: Value) -> Value? {
-        var property = address(selector)
+    static func read<Value: BitwiseCopyable>(_ selector: AudioObjectPropertySelector, of id: AudioObjectID, initial: Value,
+                                             scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> Value? {
+        var property = address(selector, scope: scope)
         var value = initial
         var size = UInt32(MemoryLayout<Value>.size)
         guard AudioObjectGetPropertyData(id, &property, 0, nil, &size, &value) == noErr else { return nil }
@@ -35,10 +37,29 @@ enum AudioObject {
         return Array(ids.prefix(Int(size) / MemoryLayout<AudioObjectID>.size))
     }
 
+    @discardableResult
+    static func write<Value: BitwiseCopyable>(_ value: Value, to selector: AudioObjectPropertySelector, of id: AudioObjectID,
+                                              scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal) -> Bool {
+        var property = address(selector, scope: scope)
+        var value = value
+        return AudioObjectSetPropertyData(id, &property, 0, nil, UInt32(MemoryLayout<Value>.size), &value) == noErr
+    }
+
+    static func isSettable(_ selector: AudioObjectPropertySelector, of id: AudioObjectID, scope: AudioObjectPropertyScope) -> Bool {
+        var property = address(selector, scope: scope)
+        var settable: DarwinBoolean = false
+        return AudioObjectHasProperty(id, &property)
+            && AudioObjectIsPropertySettable(id, &property, &settable) == noErr
+            && settable.boolValue
+    }
+
+    static func defaultOutput() -> AudioObjectID? {
+        let id = read(kAudioHardwarePropertyDefaultOutputDevice, of: system, initial: AudioObjectID(kAudioObjectUnknown))
+        return id == kAudioObjectUnknown ? nil : id
+    }
+
     static func defaultOutputUID() -> String? {
-        guard let id = read(kAudioHardwarePropertyDefaultOutputDevice, of: system, initial: AudioObjectID(kAudioObjectUnknown)),
-              id != kAudioObjectUnknown else { return nil }
-        return readString(kAudioDevicePropertyDeviceUID, of: id)
+        defaultOutput().flatMap { readString(kAudioDevicePropertyDeviceUID, of: $0) }
     }
 }
 
@@ -47,9 +68,10 @@ final class AudioListener {
     private var property: AudioObjectPropertyAddress
     private let block: AudioObjectPropertyListenerBlock
 
-    init(_ selector: AudioObjectPropertySelector, of id: AudioObjectID, onChange: @escaping @MainActor () -> Void) {
+    init(_ selector: AudioObjectPropertySelector, of id: AudioObjectID,
+         scope: AudioObjectPropertyScope = kAudioObjectPropertyScopeGlobal, onChange: @escaping @MainActor () -> Void) {
         self.id = id
-        property = AudioObject.address(selector)
+        property = AudioObject.address(selector, scope: scope)
         block = { _, _ in MainActor.assumeIsolated { onChange() } }
         AudioObjectAddPropertyListenerBlock(id, &property, .main, block)
     }
