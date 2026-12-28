@@ -1,0 +1,58 @@
+import SwiftUI
+
+struct VolumeBar: View {
+    let label: String
+    @Binding var volume: Double
+    var tint: Color?
+    var height: CGFloat = 8
+    let onEditingChanged: (Bool) -> Void
+
+    @State private var isDragging = false
+    @State private var isHovered = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var thickness: CGFloat {
+        isDragging || isHovered ? height + 3 : height
+    }
+
+    var body: some View {
+        GeometryReader { geometry in
+            Capsule()
+                .fill(.primary.opacity(0.1))
+                .overlay(alignment: .leading) {
+                    Capsule()
+                        .fill(tint.map { AnyShapeStyle($0.gradient) } ?? AnyShapeStyle(.primary.opacity(0.32)))
+                        .frame(width: volume > 0 ? max(geometry.size.width * volume, thickness) : 0)
+                }
+                .clipShape(.capsule)
+                .frame(height: thickness)
+                .frame(maxHeight: .infinity)
+                .contentShape(.rect)
+                .gesture(
+                    DragGesture(minimumDistance: 0)
+                        .onChanged { value in
+                            if !isDragging {
+                                isDragging = true
+                                onEditingChanged(true)
+                            }
+                            guard geometry.size.width > 0 else { return }
+                            volume = min(max(value.location.x / geometry.size.width, 0), 1)
+                        }
+                        .onEnded { _ in
+                            isDragging = false
+                            onEditingChanged(false)
+                        }
+                )
+        }
+        .frame(height: height + 12)
+        .onHover { isHovered = $0 }
+        .animation(reduceMotion ? nil : .spring(duration: 0.25, bounce: 0.2), value: thickness)
+        .accessibilityElement()
+        .accessibilityLabel(label)
+        .accessibilityValue("\(Int((volume * 100).rounded()))%")
+        .accessibilityAdjustableAction { direction in
+            volume = min(max(volume + (direction == .increment ? 0.05 : -0.05), 0), 1)
+            onEditingChanged(false)
+        }
+    }
+}

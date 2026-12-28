@@ -2,64 +2,117 @@ import SwiftUI
 
 struct MixerView: View {
     @ObservedObject var model: MixerModel
-    @State private var listHeight: CGFloat = 0
+    @ObservedObject var panel: PanelState
+    let availableHeight: CGFloat
+    @State private var contentHeight: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let maxListHeight: CGFloat = 420
     private static let settings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")!
 
+    private var playing: [MixerApp] { model.apps.filter(\.isPlaying) }
+    private var silent: [MixerApp] { model.apps.filter { !$0.isPlaying } }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Głośność aplikacji")
-                .font(.headline)
-            if model.isDenied { permissionNotice }
-            if model.apps.isEmpty {
-                Text("Nie ma teraz uruchomionych aplikacji.")
-                    .foregroundStyle(.secondary)
-            } else {
-                list
+        VStack(spacing: 8) {
+            ScrollView {
+                VStack(spacing: 8) {
+                    if model.isDenied { permissionNotice }
+                    if !failedNames.isEmpty { failureNotice }
+                    ForEach(playing) { app in
+                        PlayingCard(app: app, volume: volume(of: app), onEditingChanged: model.setEditing)
+                            .transition(.blurReplace)
+                    }
+                    .entrance(0, isShown: panel.isShown)
+                    if !silent.isEmpty {
+                        silentCard
+                            .entrance(1, isShown: panel.isShown)
+                    }
+                    if model.apps.isEmpty {
+                        notice { Text("Otwórz aplikację, a pojawi się tu jej suwak.").foregroundStyle(.secondary) }
+                    }
+                }
+                .animation(reduceMotion ? nil : .spring(duration: 0.42, bounce: 0.18), value: playing.map(\.id))
+                .onGeometryChange(for: CGFloat.self, of: \.size.height) { contentHeight = $0 }
             }
-            Divider()
-            Button("Zakończ MixIt") {
-                NSApplication.shared.terminate(nil)
-            }
-            .buttonStyle(.plain)
-            .keyboardShortcut("q")
+            .scrollIndicators(.never)
+            .scrollBounceBehavior(.basedOnSize)
+            .frame(height: min(contentHeight, max(availableHeight - 90, 200)))
+            footer
+                .entrance(2, isShown: panel.isShown)
         }
-        .padding(14)
-        .frame(width: 320)
-        .onAppear { model.refresh() }
+        .padding(12)
+        .frame(width: 340)
+        .background(PanelBackground())
+        .clipShape(.rect(cornerRadius: 20))
+        .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.primary.opacity(0.12)))
+        .shadow(color: .black.opacity(0.25), radius: 12, y: 5)
+        .panelTransition(isShown: panel.isShown)
+        .padding(.horizontal, 24)
+        .padding(.top, 6)
+        .frame(maxHeight: .infinity, alignment: .top)
     }
 
-    private var list: some View {
-        ScrollView {
-            VStack(spacing: 0) {
-                ForEach(model.apps) { app in
-                    AppRow(app: app,
-                           hasFailed: model.failedApps.contains(app.id),
-                           volume: Binding(get: { model.volume(of: app) },
-                                           set: { model.setVolume($0, of: app) }),
-                           onFinish: model.finishEditing)
-                }
-            }
-            .background {
-                GeometryReader { proxy in
-                    Color.clear
-                        .onAppear { listHeight = proxy.size.height }
-                        .onChange(of: proxy.size.height) { _, height in listHeight = height }
-                }
+    private var silentCard: some View {
+        VStack(spacing: 0) {
+            ForEach(silent) { app in
+                SilentRow(app: app, volume: volume(of: app), onEditingChanged: model.setEditing)
             }
         }
-        .frame(height: min(listHeight, Self.maxListHeight))
+        .padding(.vertical, 4)
+        .background(.primary.opacity(0.05), in: .rect(cornerRadius: 14))
+    }
+
+    private var footer: some View {
+        HStack {
+            if playing.isEmpty { Text("Nic teraz nie gra") }
+            Spacer()
+            Button("Zakończ") { NSApp.terminate(nil) }
+                .buttonStyle(.press)
+                .keyboardShortcut("q")
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(.secondary)
+        .padding(.horizontal, 6)
+        .padding(.top, 2)
     }
 
     private var permissionNotice: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text("MixIt nie ma zgody na dostęp do dźwięku innych aplikacji, więc suwaki nie działają.")
-                .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
-            Button("Otwórz Ustawienia") {
-                NSWorkspace.shared.open(Self.settings)
-            }
+        notice {
+            Text("MixIt nie ma dostępu do dźwięku innych aplikacji, więc suwaki nie działają.")
+            Button("Otwórz Ustawienia") { NSWorkspace.shared.open(Self.settings) }
         }
     }
+
+    private var failureNotice: some View {
+        notice { Text("Nie udało się zmienić głośności: \(failedNames). Przesuń suwak jeszcze raz.") }
+    }
+
+    private func notice(@ViewBuilder content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 8, content: content)
+            .font(.system(size: 12))
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(.primary.opacity(0.05), in: .rect(cornerRadius: 14))
+    }
+
+    private var failedNames: String {
+        model.apps.filter { model.failedApps.contains($0.id) }.map(\.name).formatted(.list(type: .and))
+    }
+
+    private func volume(of app: MixerApp) -> Binding<Double> {
+        Binding(get: { model.volume(of: app) }, set: { model.setVolume($0, of: app) })
+    }
+}
+
+private struct PanelBackground: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = NSVisualEffectView()
+        view.material = .popover
+        view.blendingMode = .behindWindow
+        view.state = .active
+        return view
+    }
+
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 }

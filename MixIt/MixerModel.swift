@@ -5,7 +5,7 @@ import CoreAudio
 struct MixerApp: Identifiable, Equatable {
     let id: String
     let name: String
-    let icon: NSImage
+    let artwork: AppArtwork
     let processes: [AudioObjectID]
     let isPlaying: Bool
 
@@ -26,7 +26,9 @@ final class MixerModel: ObservableObject {
     private var systemListeners: [AudioListener] = []
     private var processListeners: [AudioObjectID: AudioListener] = [:]
     private var workspaceObserver: NSKeyValueObservation?
+    private var artworks: [String: AppArtwork] = [:]
     private var isRequesting = false
+    private var isEditing = false
 
     init() {
         for selector in [kAudioHardwarePropertyProcessObjectList, kAudioHardwarePropertyDefaultOutputDevice] {
@@ -52,11 +54,13 @@ final class MixerModel: ObservableObject {
         }
     }
 
-    func finishEditing() {
-        updateTaps()
+    func setEditing(_ isEditing: Bool) {
+        self.isEditing = isEditing
+        if !isEditing { refresh() }
     }
 
     func refresh() {
+        guard !isEditing else { return }
         let running = NSWorkspace.shared.runningApplications.filter { $0.processIdentifier != getpid() }
         let processes = AudioProcess.all()
         observe(processes)
@@ -77,7 +81,7 @@ final class MixerModel: ObservableObject {
             guard app.activationPolicy == .regular || isPlaying || isAdjusted, seen.insert(id).inserted else { continue }
             apps.append(MixerApp(id: id,
                                  name: app.localizedName ?? id,
-                                 icon: app.icon ?? NSWorkspace.shared.icon(for: .application),
+                                 artwork: artwork(for: app, id: id),
                                  processes: processes.map(\.id).sorted(),
                                  isPlaying: isPlaying))
         }
@@ -86,6 +90,13 @@ final class MixerModel: ObservableObject {
         }
         if self.apps != apps { self.apps = apps }
         updateTaps()
+    }
+
+    private func artwork(for app: NSRunningApplication, id: String) -> AppArtwork {
+        if let artwork = artworks[id] { return artwork }
+        let artwork = AppArtwork(icon: app.icon ?? NSWorkspace.shared.icon(for: .application))
+        artworks[id] = artwork
+        return artwork
     }
 
     private func updateTaps() {
