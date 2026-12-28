@@ -9,7 +9,7 @@ final class AppTap {
     private var isPlaying: Bool?
     private var replaced: [AppTap] = []
 
-    private static let fade: useconds_t = 30_000
+    private static let fade: useconds_t = 40_000
     private static let idleTime = 3.0
 
     init(_ source: AudioRoute.Source, replacing previous: AppTap?, onFailure: @escaping (AppTap) -> Void) {

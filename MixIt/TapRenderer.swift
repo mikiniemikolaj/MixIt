@@ -10,6 +10,7 @@ enum TapRenderer {
         var peak: Float = 0
         var leftChannel = 0
         var rightChannel = 1
+        var limiter = Limiter()
     }
 
     static func render(input: UnsafePointer<AudioBufferList>,
@@ -37,22 +38,26 @@ enum TapRenderer {
         var gain = state.pointee.gain
         let step = (target - gain) / Float(frames)
         state.pointee.gain = target
-        guard gain != 0 || target != 0, let left = channel(state.pointee.leftChannel, of: outputs) else { return }
+        guard gain != 0 || target != 0 || !state.pointee.limiter.isEmpty,
+              let left = channel(state.pointee.leftChannel, of: outputs) else { return }
         let right = channel(state.pointee.rightChannel, of: outputs) ?? left
         let isMono = left.samples == right.samples
         let side = min(1, channels - 1)
+        let ceiling = Limiter.ceiling(for: target)
+        var limiter = state.pointee.limiter
 
         for frame in 0..<min(frames, left.frames, right.frames) {
             gain += step
-            let first = samples[frame * channels] * gain
-            let second = samples[frame * channels + side] * gain
+            let sample = SIMD2(samples[frame * channels], samples[frame * channels + side]) * gain
+            let result = limiter.process(sample, ceiling: ceiling)
             if isMono {
-                left.samples[frame * left.stride] = (first + second) / 2
+                left.samples[frame * left.stride] = (result.x + result.y) / 2
             } else {
-                left.samples[frame * left.stride] = first
-                right.samples[frame * right.stride] = second
+                left.samples[frame * left.stride] = result.x
+                right.samples[frame * right.stride] = result.y
             }
         }
+        state.pointee.limiter = limiter
     }
 
     private struct Channel {

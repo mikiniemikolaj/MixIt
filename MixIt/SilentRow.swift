@@ -15,6 +15,7 @@ struct SilentRow: View {
     let onSolo: () -> Void
     let onOutput: (OutputDevice?) -> Void
     @State private var isHovered = false
+    @State private var isEditing = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -38,15 +39,16 @@ struct SilentRow: View {
             VolumeBar(label: "Głośność: \(app.name)",
                       volume: $volume,
                       height: 6,
+                      isBoostable: true,
                       isSilenced: isSilenced,
-                      onEditingChanged: onEditingChanged)
+                      onEditingChanged: edit)
                 .frame(width: 88)
                 .opacity(isSilenced ? 0.45 : 1)
             ZStack(alignment: .trailing) {
                 Text(volume, format: .percent.precision(.fractionLength(0)))
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(volume > 1 ? AnyShapeStyle(.orange) : AnyShapeStyle(.secondary))
                     .opacity(showsButton ? 0 : 1)
                 IconButton(symbol: isSilenced ? "speaker.slash.fill" : "speaker.wave.2.fill",
                            label: isSilenced ? "Włącz dźwięk: \(app.name)" : "Wycisz: \(app.name)",
@@ -86,6 +88,11 @@ struct SilentRow: View {
     }
 
     private var showsButton: Bool {
-        isHovered || isSilenced
+        isSilenced || (isHovered && !isEditing)
+    }
+
+    private func edit(_ isEditing: Bool) {
+        self.isEditing = isEditing
+        onEditingChanged(isEditing)
     }
 }

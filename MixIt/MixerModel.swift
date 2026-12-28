@@ -126,7 +126,7 @@ final class MixerModel: ObservableObject {
             unsilence(app)
             updateTaps()
         }
-        volumes[app.id] = min(max(volume, 0), 1)
+        volumes[app.id] = min(max(volume, 0), MixerStore.maximumVolume)
         retry(app)
         if let tap = taps[app.id], !tap.source.isMonitor {
             tap.setVolume(outputVolume(of: app.id))
@@ -227,7 +227,7 @@ final class MixerModel: ObservableObject {
             let id = runningApp.id, app = runningApp.app
             let processes = processes[id] ?? []
             let isPlaying = processes.contains(where: \.isPlaying)
-            let isAdjusted = ((volumes[id] ?? 1) < 1 || muted.contains(id) || outputs[id] != nil) && !processes.isEmpty
+            let isAdjusted = ((volumes[id] ?? 1) != 1 || muted.contains(id) || outputs[id] != nil) && !processes.isEmpty
             guard runningApp.isRegular || isPlaying || isAdjusted, seen.insert(id).inserted else { continue }
             apps.append(MixerApp(id: id,
                                  name: app.localizedName ?? id,
@@ -293,7 +293,7 @@ final class MixerModel: ObservableObject {
 
     private func activeSource(for app: MixerApp, ownUID: String) -> AudioRoute.Source? {
         let chosenUID = chosenUID(for: app.id)
-        guard outputVolume(of: app.id) < 1 || (chosenUID ?? ownUID) != ownUID else { return nil }
+        guard outputVolume(of: app.id) != 1 || (chosenUID ?? ownUID) != ownUID else { return nil }
         return [chosenUID, ownUID].compactMap { $0 }
             .map { AudioRoute.Source(processes: app.processes, outputUID: $0, isMonitor: false) }
             .first { !failures.contains($0) }

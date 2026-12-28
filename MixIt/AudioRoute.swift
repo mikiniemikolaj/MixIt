@@ -30,6 +30,7 @@ final class AudioRoute {
         stop()
         if let procID { AudioDeviceDestroyIOProcID(deviceID, procID) }
         if deviceID != kAudioObjectUnknown { AudioHardwareDestroyAggregateDevice(deviceID) }
+        state.pointee.limiter.deallocate()
         state.deallocate()
     }
 
@@ -69,6 +70,7 @@ final class AudioRoute {
         guard !isRunning, let procID else { return isRunning }
         state.pointee.isLive = false
         state.pointee.gain = 0
+        state.pointee.limiter.reset(rate: AudioObject.read(kAudioDevicePropertyNominalSampleRate, of: deviceID, initial: 0.0) ?? 48000)
         isRunning = AudioDeviceStart(deviceID, procID) == noErr
         return isRunning
     }

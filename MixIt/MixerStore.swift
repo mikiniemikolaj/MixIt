@@ -1,6 +1,7 @@
 import Foundation
 
 struct MixerStore {
+    static let maximumVolume = 2.0
     private static let volumesKey = "volumes"
     private static let mutedKey = "muted"
     private static let outputsKey = "outputs"
@@ -14,7 +15,7 @@ struct MixerStore {
 
     var volumes: [String: Double] {
         get {
-            (defaults.dictionary(forKey: Self.volumesKey) as? [String: Double] ?? [:]).mapValues { min(max($0, 0), 1) }
+            (defaults.dictionary(forKey: Self.volumesKey) as? [String: Double] ?? [:]).mapValues { min(max($0, 0), Self.maximumVolume) }
         }
         nonmutating set {
             defaults.set(Self.adjusted(newValue), forKey: Self.volumesKey)
@@ -51,7 +52,7 @@ struct MixerStore {
     }
 
     static func adjusted(_ volumes: [String: Double]) -> [String: Double] {
-        permanent(volumes).filter { $0.value < 1 }
+        permanent(volumes).filter { $0.value != 1 }
     }
 
     static func permanent<Value>(_ values: [String: Value]) -> [String: Value] {

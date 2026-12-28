@@ -40,6 +40,7 @@ struct PlayingCard: View {
                           volume: $volume,
                           tint: app.artwork.tint,
                           height: 10,
+                          isBoostable: true,
                           isSilenced: isSilenced,
                           meter: meter,
                           appID: app.id,
@@ -80,6 +81,7 @@ struct PlayingCard: View {
             Text(volume, format: .percent.precision(.fractionLength(0)))
                 .font(.system(size: 22, weight: .semibold, design: .rounded))
                 .monospacedDigit()
+                .foregroundStyle(volume > 1 ? AnyShapeStyle(.orange) : AnyShapeStyle(.primary))
                 .opacity(isSilenced ? 0.4 : 1)
             Image(systemName: "chevron.right")
                 .font(.system(size: 10, weight: .bold))
