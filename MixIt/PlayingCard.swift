@@ -6,6 +6,7 @@ struct PlayingCard: View {
     @Binding var volume: Double
     let isSilenced: Bool
     let isSolo: Bool
+    let isDucked: Bool
     let onEditingChanged: (Bool) -> Void
     let onMute: () -> Void
     let onSolo: () -> Void
@@ -21,7 +22,7 @@ struct PlayingCard: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(app.name)
                         .font(.system(size: 14, weight: .semibold))
-                    Text(isSolo ? "Tylko ta aplikacja" : isSilenced ? "Wyciszone" : "Gra teraz")
+                    Text(isSolo ? "Tylko ta aplikacja" : isSilenced ? "Wyciszone" : isDucked ? "Ściszone automatycznie" : "Gra teraz")
                         .font(.system(size: 11, weight: .medium))
                         .foregroundStyle(.secondary)
                 }

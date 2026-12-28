@@ -21,6 +21,14 @@ final class MixerModel: ObservableObject {
     @Published private(set) var volumes: [String: Double] = [:]
     @Published private(set) var muted: Set<String> = []
     @Published private(set) var profiles: [Profile] = []
+    @Published var ducking = Ducking() {
+        didSet {
+            guard ducking != oldValue else { return }
+            store.ducking = ducking
+            isEditing ? updateTaps() : refresh()
+        }
+    }
+    @Published private(set) var isDucking = false
     @Published private(set) var soloID: String?
     @Published private(set) var isDenied = false
     @Published private(set) var failedApps: Set<String> = []
@@ -29,7 +37,7 @@ final class MixerModel: ObservableObject {
     private let store = MixerStore()
     private var taps: [String: AppTap] = [:]
     private var systemListeners: [AudioListener] = []
-    private var processListeners: [AudioObjectID: AudioListener] = [:]
+    private var processListeners: [AudioObjectID: [AudioListener]] = [:]
     private var workspaceObserver: NSKeyValueObservation?
     private var artworks: [String: AppArtwork] = [:]
     private var isRequesting = false
@@ -40,6 +48,7 @@ final class MixerModel: ObservableObject {
         volumes = store.volumes
         muted = store.muted
         profiles = store.profiles
+        ducking = store.ducking
         for selector in [kAudioHardwarePropertyProcessObjectList, kAudioHardwarePropertyDefaultOutputDevice] {
             systemListeners.append(AudioListener(selector, of: AudioObject.system) { [weak self] in self?.refresh() })
         }
@@ -55,6 +64,10 @@ final class MixerModel: ObservableObject {
 
     func isSilenced(_ app: MixerApp) -> Bool {
         isSilenced(app.id)
+    }
+
+    func isDucked(_ app: MixerApp) -> Bool {
+        isDucking && !isSilenced(app) && ducking.level(for: app.id) < 1
     }
 
     func toggleMute(_ app: MixerApp) {
@@ -159,6 +172,10 @@ final class MixerModel: ObservableObject {
             owned[Self.id(of: owner), default: []].append(process)
         }
 
+        let isDucking = ducking.isTriggered(playing: Set(owned.filter { $0.value.contains(where: \.isPlaying) }.keys),
+                                            recording: Set(owned.filter { $0.value.contains(where: \.isRecording) }.keys))
+        if self.isDucking != isDucking { self.isDucking = isDucking }
+
         var seen: Set<String> = []
         var apps: [MixerApp] = []
         for app in running {
@@ -229,7 +246,7 @@ final class MixerModel: ObservableObject {
     }
 
     private func outputVolume(of id: String) -> Double {
-        isSilenced(id) ? 0 : volumes[id] ?? 1
+        isSilenced(id) ? 0 : (volumes[id] ?? 1) * (isDucking ? ducking.level(for: id) : 1)
     }
 
     private func isAllowed() -> Bool {
@@ -249,7 +266,9 @@ final class MixerModel: ObservableObject {
         let ids = Set(processes.map(\.id))
         for id in processListeners.keys where !ids.contains(id) { processListeners[id] = nil }
         for id in ids where processListeners[id] == nil {
-            processListeners[id] = AudioListener(kAudioProcessPropertyIsRunningOutput, of: id) { [weak self] in self?.refresh() }
+            processListeners[id] = [kAudioProcessPropertyIsRunningOutput, kAudioProcessPropertyIsRunningInput].map { selector in
+                AudioListener(selector, of: id) { [weak self] in self?.refresh() }
+            }
         }
     }
 

@@ -29,6 +29,7 @@ struct MixerView: View {
                                     volume: volume(of: app),
                                     isSilenced: model.isSilenced(app),
                                     isSolo: model.soloID == app.id,
+                                    isDucked: model.isDucked(app),
                                     onEditingChanged: model.setEditing,
                                     onMute: { model.toggleMute(app) },
                                     onSolo: { model.toggleSolo(app) })
@@ -39,6 +40,8 @@ struct MixerView: View {
                         silentCard
                             .entrance(3, isShown: panel.isShown)
                     }
+                    DuckingCard(model: model)
+                        .entrance(4, isShown: panel.isShown)
                     if model.apps.isEmpty {
                         notice { Text("Otwórz aplikację, a pojawi się tu jej suwak.").foregroundStyle(.secondary) }
                     }
@@ -50,7 +53,7 @@ struct MixerView: View {
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: min(contentHeight, max(availableHeight - 90, 200)))
             footer
-                .entrance(4, isShown: panel.isShown)
+                .entrance(5, isShown: panel.isShown)
         }
         .padding(12)
         .frame(width: 340)

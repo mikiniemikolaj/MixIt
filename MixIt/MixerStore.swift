@@ -4,6 +4,7 @@ struct MixerStore {
     private static let volumesKey = "volumes"
     private static let mutedKey = "muted"
     private static let profilesKey = "profiles"
+    private static let duckingKey = "ducking"
     let defaults: UserDefaults
 
     init(defaults: UserDefaults = .standard) {
@@ -32,6 +33,17 @@ struct MixerStore {
         nonmutating set {
             guard let data = try? JSONEncoder().encode(newValue) else { return }
             defaults.set(data, forKey: Self.profilesKey)
+        }
+    }
+
+    var ducking: Ducking {
+        get {
+            guard let data = defaults.data(forKey: Self.duckingKey) else { return Ducking() }
+            return (try? JSONDecoder().decode(Ducking.self, from: data)) ?? Ducking()
+        }
+        nonmutating set {
+            guard let data = try? JSONEncoder().encode(newValue) else { return }
+            defaults.set(data, forKey: Self.duckingKey)
         }
     }
 

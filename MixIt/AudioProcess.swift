@@ -5,13 +5,15 @@ struct AudioProcess: Equatable {
     let id: AudioObjectID
     let pid: pid_t
     let isPlaying: Bool
+    let isRecording: Bool
 
     static func all() -> [AudioProcess] {
         AudioObject.readIDs(kAudioHardwarePropertyProcessObjectList, of: AudioObject.system).compactMap { id in
             guard let pid = AudioObject.read(kAudioProcessPropertyPID, of: id, initial: pid_t(-1)),
                   pid > 0, pid != getpid() else { return nil }
             let isPlaying = AudioObject.read(kAudioProcessPropertyIsRunningOutput, of: id, initial: UInt32(0)) == 1
-            return AudioProcess(id: id, pid: pid, isPlaying: isPlaying)
+            let isRecording = AudioObject.read(kAudioProcessPropertyIsRunningInput, of: id, initial: UInt32(0)) == 1
+            return AudioProcess(id: id, pid: pid, isPlaying: isPlaying, isRecording: isRecording)
         }
     }
 
