@@ -3,6 +3,7 @@ import SwiftUI
 struct MixerView: View {
     @ObservedObject var model: MixerModel
     let output: OutputModel
+    let hotKeys: HotKeys
     @ObservedObject var panel: PanelState
     let availableHeight: CGFloat
     @State private var contentHeight: CGFloat = 0
@@ -42,6 +43,8 @@ struct MixerView: View {
                     }
                     DuckingCard(model: model)
                         .entrance(4, isShown: panel.isShown)
+                    SettingsCard(hotKeys: hotKeys)
+                        .entrance(5, isShown: panel.isShown)
                     if model.apps.isEmpty {
                         notice { Text("Otwórz aplikację, a pojawi się tu jej suwak.").foregroundStyle(.secondary) }
                     }
@@ -53,7 +56,7 @@ struct MixerView: View {
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: min(contentHeight, max(availableHeight - 90, 200)))
             footer
-                .entrance(5, isShown: panel.isShown)
+                .entrance(6, isShown: panel.isShown)
         }
         .padding(12)
         .frame(width: 340)

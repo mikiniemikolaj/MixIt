@@ -6,6 +6,7 @@ import SwiftUI
 final class MixItApp: NSObject, NSApplicationDelegate {
     private let model = MixerModel()
     private let output = OutputModel()
+    private let hotKeys = HotKeys()
     private let state = PanelState()
     private var statusItem: NSStatusItem!
     private lazy var panel = makePanel()
@@ -27,6 +28,17 @@ final class MixItApp: NSObject, NSApplicationDelegate {
         button.target = self
         button.action = #selector(togglePanel)
         button.sendAction(on: .leftMouseDown)
+        hotKeys.start { [weak self] action in self?.perform(action) }
+    }
+
+    private func perform(_ action: HotKeys.Action) {
+        switch action {
+        case .panel:
+            togglePanel()
+        case .profile(let index):
+            guard model.profiles.indices.contains(index) else { return }
+            model.apply(model.profiles[index])
+        }
     }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
@@ -46,7 +58,7 @@ final class MixItApp: NSObject, NSApplicationDelegate {
         let icon = window.convertToScreen(button.convert(button.bounds, to: nil))
         let area = screen.visibleFrame
         let height = icon.minY - area.minY
-        let content = NSHostingView(rootView: MixerView(model: model, output: output, panel: state, availableHeight: height))
+        let content = NSHostingView(rootView: MixerView(model: model, output: output, hotKeys: hotKeys, panel: state, availableHeight: height))
         panel.contentView = content
 
         let width = content.fittingSize.width
