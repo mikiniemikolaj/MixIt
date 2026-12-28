@@ -16,14 +16,21 @@ struct AudioProcess: Equatable {
     }
 
     func owner(among apps: [NSRunningApplication]) -> NSRunningApplication? {
-        if let app = apps.first(where: { $0.processIdentifier == pid }) { return app }
-        if let path = Self.path(of: pid),
-           let app = apps.first(where: { app in
-               guard let bundle = app.bundleURL?.path else { return false }
-               return path.hasPrefix(bundle + "/")
-           }) { return app }
-        guard let responsible = Self.responsiblePID(for: pid) else { return nil }
-        return apps.first { $0.processIdentifier == responsible }
+        let path = Self.path(of: pid)
+        let responsible = Self.responsiblePID(for: pid)
+        let candidates = [
+            apps.first { $0.processIdentifier == pid },
+            apps.first { app in
+                guard let path, let bundle = app.bundleURL?.path else { return false }
+                return path.hasPrefix(bundle + "/")
+            },
+            apps.first { app in
+                guard let path, app.activationPolicy == .regular, let bundle = app.bundleURL?.path else { return false }
+                return path.hasPrefix(bundle + "/")
+            },
+            apps.first { $0.processIdentifier == responsible }
+        ].compactMap { $0 }
+        return candidates.first { $0.activationPolicy == .regular } ?? candidates.first
     }
 
     private static func path(of pid: pid_t) -> String? {
