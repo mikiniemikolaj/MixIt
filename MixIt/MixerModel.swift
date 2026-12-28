@@ -22,6 +22,7 @@ final class MixerModel: ObservableObject {
     @Published private(set) var isDenied = false
     @Published private(set) var failedApps: Set<String> = []
 
+    private let store = MixerStore()
     private var taps: [String: AppTap] = [:]
     private var systemListeners: [AudioListener] = []
     private var processListeners: [AudioObjectID: AudioListener] = [:]
@@ -31,6 +32,7 @@ final class MixerModel: ObservableObject {
     private var isEditing = false
 
     init() {
+        volumes = store.volumes
         for selector in [kAudioHardwarePropertyProcessObjectList, kAudioHardwarePropertyDefaultOutputDevice] {
             systemListeners.append(AudioListener(selector, of: AudioObject.system) { [weak self] in self?.refresh() })
         }
@@ -56,7 +58,9 @@ final class MixerModel: ObservableObject {
 
     func setEditing(_ isEditing: Bool) {
         self.isEditing = isEditing
-        if !isEditing { refresh() }
+        guard !isEditing else { return }
+        store.volumes = volumes
+        refresh()
     }
 
     func refresh() {
