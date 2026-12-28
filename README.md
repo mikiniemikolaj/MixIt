@@ -4,18 +4,21 @@
 
 Mikser głośności w pasku menu macOS. Każdą uruchomioną aplikację ustawisz osobno: muzykę ciszej, rozmowę głośniej, resztę wyciszysz.
 
-![Panel MixIt: z lewej lista aplikacji, z prawej otwarte karty auto-ściszania i ustawień](docs/panel.png)
+![Panel MixIt: z lewej lista aplikacji, z prawej otwarte karty auto-ściszania i wyłącznika czasowego](docs/panel.png)
 
 *Na obrazku są przykładowe ustawienia.*
 
 ## Co potrafi
 
 - **Głośność aplikacji:** osobny suwak dla każdej aplikacji. MixIt pamięta ustawienia po zamknięciu.
+- **Wzmocnienie do 200%:** za cichą aplikację podgłośnisz powyżej 100%. Suwak zatrzymuje się najpierw na 100%, a ogranicznik pilnuje, żeby dźwięk nie trzeszczał.
+- **Osobne wyjście:** kliknij nazwę aplikacji i wybierz, gdzie ma grać, na przykład muzyka na głośnikach, a rozmowa w słuchawkach. Gdy to urządzenie jest odłączone, aplikacja gra na zwykłym wyjściu.
 - **Wyciszanie:** jednym kliknięciem wyciszysz aplikację albo zostawisz tylko jedną, a reszta ucichnie.
 - **Wskaźnik dźwięku:** pasek grającej aplikacji rusza się razem z dźwiękiem.
 - **Główna głośność i wyjście:** głośność całego Maca i wybór słuchawek lub głośników.
-- **Profile:** zapisz obecne głośności pod własną nazwą i wracaj do nich jednym kliknięciem.
+- **Profile:** zapisz obecne głośności i wyjścia pod własną nazwą i wracaj do nich jednym kliknięciem.
 - **Auto-ściszanie:** wybierz aplikację, która je włącza (gdy używa mikrofonu albo gra dźwięk), oraz co ściszyć i do ilu procent.
+- **Wyłącznik czasowy:** ucisza dźwięk po 15, 30, 45, 60, 90 lub 120 minutach. Ścisza stopniowo przez ostatnie 5 lub 15 minut albo przez cały czas, a na koniec zatrzymuje odtwarzanie i wycisza aplikacje, które grały.
 - **Start razem z macOS:** włącza się przy pierwszym uruchomieniu z folderu Aplikacje. Wyłączysz go w Ustawieniach MixIt.
 
 ## Skróty
@@ -25,7 +28,7 @@ Mikser głośności w pasku menu macOS. Każdą uruchomioną aplikację ustawisz
 | <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>M</kbd> | otwiera MixIt |
 | <kbd>⌃</kbd> <kbd>⌥</kbd> <kbd>1</kbd>–<kbd>9</kbd> | włącza profil o tym numerze |
 
-Prawy przycisk myszy na profilu pozwala zapisać w nim obecne głośności, zmienić nazwę lub go usunąć.
+Prawy przycisk myszy na profilu pozwala zapisać w nim obecne ustawienia, zmienić nazwę lub go usunąć.
 
 ## Instalacja ze źródeł
 
@@ -48,4 +51,4 @@ MixIt niczego nie nagrywa i nie wysyła. Dźwięk jest przetwarzany na bieżąco
 
 ## Jak to działa
 
-MixIt nie instaluje sterownika audio. Korzysta z Core Audio process taps, czyli wbudowanej w macOS funkcji przechwytywania dźwięku wybranej aplikacji. Gdy głośność aplikacji jest niższa niż 100%, MixIt wycisza jej oryginalny dźwięk i odtwarza go ciszej. Przy 100% nie zmienia dźwięku.
+MixIt nie instaluje sterownika audio. Korzysta z Core Audio process taps, czyli wbudowanej w macOS funkcji przechwytywania dźwięku wybranej aplikacji. Gdy zmienisz głośność lub wyjście aplikacji, MixIt wycisza jej oryginalny dźwięk i odtwarza go z nowymi ustawieniami. Tak samo działa ze wszystkimi grającymi aplikacjami, gdy włączony jest wyłącznik czasowy. Aplikacji ustawionej na 100% i zwykłe wyjście nie zmienia.
