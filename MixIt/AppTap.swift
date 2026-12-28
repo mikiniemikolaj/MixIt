@@ -4,6 +4,7 @@ import Foundation
 final class AppTap {
     let processes: [AudioObjectID]
     let outputUID: String
+    let isMonitor: Bool
 
     private var tapID = AudioObjectID(kAudioObjectUnknown)
     private var deviceID = AudioObjectID(kAudioObjectUnknown)
@@ -11,12 +12,14 @@ final class AppTap {
     private var isRunning = false
     private let gain: UnsafeMutablePointer<Float>
 
-    init?(processes: [AudioObjectID], outputUID: String, volume: Double) {
+    init?(processes: [AudioObjectID], outputUID: String, volume: Double, isMonitor: Bool) {
         self.processes = processes
         self.outputUID = outputUID
-        gain = .allocate(capacity: 2)
+        self.isMonitor = isMonitor
+        gain = .allocate(capacity: 3)
         gain[0] = Self.gain(for: volume)
         gain[1] = gain[0]
+        gain[2] = 0
         guard build() else { return nil }
     }
 
@@ -30,6 +33,12 @@ final class AppTap {
 
     func setVolume(_ volume: Double) {
         gain[0] = Self.gain(for: volume)
+    }
+
+    func takePeak() -> Float {
+        let peak = gain[2]
+        gain[2] = 0
+        return peak
     }
 
     @discardableResult
@@ -49,7 +58,7 @@ final class AppTap {
         let description = CATapDescription(stereoMixdownOfProcesses: processes)
         description.name = "MixIt"
         description.isPrivate = true
-        description.muteBehavior = .muted
+        description.muteBehavior = isMonitor ? .unmuted : .muted
         guard AudioHardwareCreateProcessTap(description, &tapID) == noErr else { return false }
 
         let composition: [String: Any] = [
@@ -68,15 +77,17 @@ final class AppTap {
         guard AudioHardwareCreateAggregateDevice(composition as CFDictionary, &deviceID) == noErr else { return false }
 
         let gain = gain
+        let isMonitor = isMonitor
         let status = AudioDeviceCreateIOProcIDWithBlock(&procID, deviceID, nil) { _, input, _, output, _ in
-            Self.render(input: input, output: output, gain: gain)
+            Self.render(input: input, output: output, gain: gain, isMonitor: isMonitor)
         }
         return status == noErr
     }
 
     private static func render(input: UnsafePointer<AudioBufferList>,
                                output: UnsafeMutablePointer<AudioBufferList>,
-                               gain: UnsafeMutablePointer<Float>) {
+                               gain: UnsafeMutablePointer<Float>,
+                               isMonitor: Bool) {
         let outputs = UnsafeMutableAudioBufferListPointer(output)
         for buffer in outputs {
             if let data = buffer.mData { memset(data, 0, Int(buffer.mDataByteSize)) }
@@ -89,6 +100,13 @@ final class AppTap {
         let sourceChannels = Int(source.mNumberChannels)
         let frames = Int(source.mDataByteSize) / MemoryLayout<Float>.size / sourceChannels
         guard frames > 0 else { return }
+        var peak = gain[2]
+        for index in 0..<frames * sourceChannels {
+            peak = max(peak, abs(samples[index]))
+        }
+        gain[2] = peak
+        guard !isMonitor else { return }
+
         let start = gain[1]
         let target = gain[0]
         let step = (target - start) / Float(frames)

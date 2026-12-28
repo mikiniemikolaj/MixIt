@@ -2,6 +2,7 @@ import SwiftUI
 
 struct PlayingCard: View {
     let app: MixerApp
+    let meter: LevelMeter
     @Binding var volume: Double
     let isSilenced: Bool
     let isSolo: Bool
@@ -41,6 +42,8 @@ struct PlayingCard: View {
                           tint: app.artwork.tint,
                           height: 10,
                           isSilenced: isSilenced,
+                          meter: meter,
+                          appID: app.id,
                           onEditingChanged: onEditingChanged)
                 IconButton(symbol: "scope",
                            label: isSolo ? "Przywróć pozostałe aplikacje" : "Tylko ta aplikacja: \(app.name)",

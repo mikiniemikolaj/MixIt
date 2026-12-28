@@ -53,6 +53,7 @@ final class MixItApp: NSObject, NSApplicationDelegate {
         panel.setFrame(NSRect(x: x, y: area.minY, width: width, height: height), display: true)
         panel.makeKeyAndOrderFront(nil)
         state.isShown = true
+        model.setMetering(true)
         button.highlight(true)
         outsideClicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             MainActor.assumeIsolated { self?.closePanel() }
@@ -63,6 +64,7 @@ final class MixItApp: NSObject, NSApplicationDelegate {
         guard state.isShown else { return }
         state.isShown = false
         model.setEditing(false)
+        model.setMetering(false)
         if let outsideClicks { NSEvent.removeMonitor(outsideClicks) }
         outsideClicks = nil
         statusItem.button?.highlight(false)

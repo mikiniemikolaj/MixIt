@@ -24,6 +24,7 @@ final class MixerModel: ObservableObject {
     @Published private(set) var isDenied = false
     @Published private(set) var failedApps: Set<String> = []
 
+    let meter = LevelMeter()
     private let store = MixerStore()
     private var taps: [String: AppTap] = [:]
     private var systemListeners: [AudioListener] = []
@@ -32,6 +33,7 @@ final class MixerModel: ObservableObject {
     private var artworks: [String: AppArtwork] = [:]
     private var isRequesting = false
     private var isEditing = false
+    private var isMetering = false
 
     init() {
         volumes = store.volumes
@@ -80,11 +82,22 @@ final class MixerModel: ObservableObject {
         }
         volumes[app.id] = min(max(volume, 0), 1)
         failedApps.remove(app.id)
-        if let tap = taps[app.id] {
+        if let tap = taps[app.id], !tap.isMonitor {
             tap.setVolume(volume)
         } else {
             updateTaps()
         }
+    }
+
+    func setMetering(_ isMetering: Bool) {
+        guard isMetering != self.isMetering else { return }
+        self.isMetering = isMetering
+        if isMetering {
+            meter.start { [weak self] in self?.taps.mapValues { $0.takePeak() } ?? [:] }
+        } else {
+            meter.stop()
+        }
+        updateTaps()
     }
 
     func setEditing(_ isEditing: Bool) {
@@ -139,27 +152,30 @@ final class MixerModel: ObservableObject {
     private func updateTaps() {
         let adjusted = apps.filter { outputVolume(of: $0.id) < 1 && !$0.processes.isEmpty }
         let adjustedIDs = Set(adjusted.map(\.id))
-        for id in taps.keys where !adjustedIDs.contains(id) { taps[id] = nil }
-        guard !adjusted.isEmpty else {
-            isDenied = false
-            return
-        }
+        let monitored = isMetering && AudioPermission.status == .granted
+            ? apps.filter { $0.isPlaying && !adjustedIDs.contains($0.id) }
+            : []
+        let tappedIDs = adjustedIDs.union(monitored.map(\.id))
+        for id in taps.keys where !tappedIDs.contains(id) { taps[id] = nil }
+        if adjusted.isEmpty { isDenied = false }
+        guard !tappedIDs.isEmpty else { return }
         guard isAllowed(), let output = AudioObject.defaultOutputUID() else {
             taps.removeAll()
             return
         }
-        for app in adjusted where !failedApps.contains(app.id) {
-            if let tap = taps[app.id], tap.processes != app.processes || tap.outputUID != output {
+        for app in adjusted + monitored where !failedApps.contains(app.id) {
+            let isMonitor = !adjustedIDs.contains(app.id)
+            if let tap = taps[app.id], tap.processes != app.processes || tap.outputUID != output || tap.isMonitor != isMonitor {
                 taps[app.id] = nil
             }
             let volume = outputVolume(of: app.id)
-            let tap = taps[app.id] ?? AppTap(processes: app.processes, outputUID: output, volume: volume)
+            let tap = taps[app.id] ?? AppTap(processes: app.processes, outputUID: output, volume: volume, isMonitor: isMonitor)
             tap?.setVolume(volume)
             if let tap, tap.setRunning(app.isPlaying) {
                 taps[app.id] = tap
             } else {
                 taps[app.id] = nil
-                failedApps.insert(app.id)
+                if !isMonitor { failedApps.insert(app.id) }
             }
         }
     }

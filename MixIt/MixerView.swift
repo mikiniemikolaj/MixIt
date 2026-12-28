@@ -20,6 +20,7 @@ struct MixerView: View {
                     if !failedNames.isEmpty { failureNotice }
                     ForEach(playing) { app in
                         PlayingCard(app: app,
+                                    meter: model.meter,
                                     volume: volume(of: app),
                                     isSilenced: model.isSilenced(app),
                                     isSolo: model.soloID == app.id,
