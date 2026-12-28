@@ -7,7 +7,7 @@ struct PlayingCard: View {
     @Binding var volume: Double
     let isSilenced: Bool
     let isSolo: Bool
-    let isDucked: Bool
+    let note: String?
     let choice: OutputChoice?
     let isConnected: Bool
     let isOpen: Bool
@@ -19,8 +19,7 @@ struct PlayingCard: View {
 
     private var status: String {
         if isSolo { return "Tylko ta aplikacja" }
-        if isSilenced { return "Wyciszone" }
-        if isDucked { return "Ściszone automatycznie" }
+        if let note { return note }
         guard let choice else { return "Gra teraz" }
         return isConnected ? choice.name : "\(choice.name): niepodłączone"
     }

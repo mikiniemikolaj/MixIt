@@ -36,11 +36,15 @@ final class MixerModel: ObservableObject {
     @Published private(set) var failedApps: Set<String> = []
 
     let meter = LevelMeter()
+    let sleepTimer = SleepTimer()
+    @Published private(set) var isFading = false
+    @Published private var asleep: Set<String> = []
     private let store = MixerStore()
     private var taps: [String: AppTap] = [:]
     private var systemListeners: [AudioListener] = []
     private var processListeners: [AudioObjectID: [AudioListener]] = [:]
     private var workspaceObserver: NSKeyValueObservation?
+    private var screenObserver: Any?
     private var artworks: [String: AppArtwork] = [:]
     private var running: [RunningApp] = []
     private var processes: [String: [AudioProcess]] = [:]
@@ -50,6 +54,13 @@ final class MixerModel: ObservableObject {
     private var isRequesting = false
     private var isEditing = false
     private var isMetering = false
+    private var playing: Set<String> = []
+    private var lastPlayed: [String: Date] = [:]
+    private var asleepSince = Date.distantPast
+
+    private static let nightLength = 4 * 3600.0
+    private static let autoplayGap = 5 * 60.0
+    private static let handsOnTime = 5.0
 
     init() {
         volumes = store.volumes
@@ -66,6 +77,13 @@ final class MixerModel: ObservableObject {
         workspaceObserver = NSWorkspace.shared.observe(\.runningApplications) { [weak self] _, _ in
             DispatchQueue.main.async { self?.refresh() }
         }
+        screenObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.screensDidWakeNotification,
+                                                                           object: nil,
+                                                                           queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.wakeUp() }
+        }
+        sleepTimer.onChange = { [weak self] in self?.fade() }
+        sleepTimer.onFinish = { [weak self] in self?.fallAsleep() }
         refreshDevices()
         refresh()
     }
@@ -75,11 +93,14 @@ final class MixerModel: ObservableObject {
     }
 
     func isSilenced(_ app: MixerApp) -> Bool {
-        isSilenced(app.id)
+        isSilenced(app.id) || (app.isPlaying && asleep.contains(app.id))
     }
 
-    func isDucked(_ app: MixerApp) -> Bool {
-        isDucking && !isSilenced(app) && ducking.level(for: app.id) < 1
+    func note(for app: MixerApp) -> String? {
+        if asleep.contains(app.id) { return "Uśpione przez wyłącznik" }
+        if isSilenced(app) { return "Wyciszone" }
+        if isDucking, ducking.level(for: app.id) < 1 { return "Ściszone automatycznie" }
+        return isFading ? "Ściszane przed snem" : nil
     }
 
     func output(of app: MixerApp) -> OutputChoice? {
@@ -116,13 +137,16 @@ final class MixerModel: ObservableObject {
     func toggleSolo(_ app: MixerApp) {
         retryAll()
         soloID = soloID == app.id ? nil : app.id
-        if soloID != nil { muted.remove(app.id) }
+        if soloID != nil {
+            muted.remove(app.id)
+            asleep.remove(app.id)
+        }
         store.muted = muted
         update()
     }
 
     func setVolume(_ volume: Double, of app: MixerApp) {
-        if isSilenced(app) {
+        if isSilenced(app.id) || asleep.contains(app.id) {
             unsilence(app)
             updateTaps()
         }
@@ -145,6 +169,7 @@ final class MixerModel: ObservableObject {
         muted = profile.muted
         outputs = profile.outputs ?? outputs
         soloID = nil
+        asleep = []
         retryAll()
         store.volumes = volumes
         store.muted = muted
@@ -217,7 +242,8 @@ final class MixerModel: ObservableObject {
     }
 
     private func update() {
-        let isDucking = ducking.isTriggered(playing: Set(processes.filter { $0.value.contains(where: \.isPlaying) }.keys),
+        track(playing: Set(processes.filter { $0.value.contains(where: \.isPlaying) }.keys))
+        let isDucking = ducking.isTriggered(playing: playing,
                                             recording: Set(processes.filter { $0.value.contains(where: \.isRecording) }.keys))
         if self.isDucking != isDucking { self.isDucking = isDucking }
 
@@ -226,8 +252,9 @@ final class MixerModel: ObservableObject {
         for runningApp in running {
             let id = runningApp.id, app = runningApp.app
             let processes = processes[id] ?? []
-            let isPlaying = processes.contains(where: \.isPlaying)
-            let isAdjusted = ((volumes[id] ?? 1) != 1 || muted.contains(id) || outputs[id] != nil) && !processes.isEmpty
+            let isPlaying = playing.contains(id)
+            let isAdjusted = ((volumes[id] ?? 1) != 1 || muted.contains(id) || outputs[id] != nil || asleep.contains(id))
+                && !processes.isEmpty
             guard runningApp.isRegular || isPlaying || isAdjusted, seen.insert(id).inserted else { continue }
             apps.append(MixerApp(id: id,
                                  name: app.localizedName ?? id,
@@ -242,6 +269,34 @@ final class MixerModel: ObservableObject {
         if self.apps != apps { self.apps = apps }
         if let soloID, !seen.contains(soloID) { self.soloID = nil }
         updateTaps()
+    }
+
+    private func track(playing: Set<String>) {
+        for id in playing.subtracting(self.playing) where asleep.contains(id) {
+            let pause = Date().timeIntervalSince(lastPlayed[id] ?? .distantPast)
+            if pause > Self.autoplayGap || Self.idleTime < Self.handsOnTime { asleep.remove(id) }
+        }
+        for id in playing.union(self.playing) { lastPlayed[id] = Date() }
+        self.playing = playing
+    }
+
+    private func fade() {
+        let isFading = sleepTimer.level < 1
+        if self.isFading != isFading { self.isFading = isFading }
+        updateTaps()
+    }
+
+    private func fallAsleep() {
+        let limit = Date(timeIntervalSinceNow: -Self.autoplayGap)
+        asleep = playing.union(lastPlayed.filter { $0.value > limit }.keys)
+        asleepSince = Date()
+        NowPlaying.pause()
+    }
+
+    private func wakeUp() {
+        guard !asleep.isEmpty, Date().timeIntervalSince(asleepSince) > Self.nightLength else { return }
+        asleep = []
+        update()
     }
 
     @discardableResult
@@ -293,7 +348,7 @@ final class MixerModel: ObservableObject {
 
     private func activeSource(for app: MixerApp, ownUID: String) -> AudioRoute.Source? {
         let chosenUID = chosenUID(for: app.id)
-        guard outputVolume(of: app.id) != 1 || (chosenUID ?? ownUID) != ownUID else { return nil }
+        guard sleepTimer.isRunning || outputVolume(of: app.id) != 1 || (chosenUID ?? ownUID) != ownUID else { return nil }
         return [chosenUID, ownUID].compactMap { $0 }
             .map { AudioRoute.Source(processes: app.processes, outputUID: $0, isMonitor: false) }
             .first { !failures.contains($0) }
@@ -331,11 +386,17 @@ final class MixerModel: ObservableObject {
 
     private func unsilence(_ app: MixerApp) {
         muted.remove(app.id)
+        asleep.remove(app.id)
         if soloID != app.id { soloID = nil }
     }
 
     private func outputVolume(of id: String) -> Double {
-        isSilenced(id) ? 0 : (volumes[id] ?? 1) * (isDucking ? ducking.level(for: id) : 1)
+        guard !isSilenced(id), !asleep.contains(id) else { return 0 }
+        return (volumes[id] ?? 1) * (isDucking ? ducking.level(for: id) : 1) * sleepTimer.level
+    }
+
+    private static var idleTime: TimeInterval {
+        CGEventType(rawValue: ~0).map { CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: $0) } ?? 0
     }
 
     private func isAllowed() -> Bool {
