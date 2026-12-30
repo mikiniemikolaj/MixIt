@@ -30,6 +30,12 @@ Mikser głośności w pasku menu macOS. Każdą uruchomioną aplikację ustawisz
 
 Prawy przycisk myszy na profilu pozwala zapisać w nim obecne ustawienia, zmienić nazwę lub go usunąć.
 
+## Instalacja
+
+**[Pobierz MixIt.dmg](https://github.com/mikiniemikolaj/MixIt/releases/latest/download/MixIt.dmg)**, otwórz go i przeciągnij MixIt do folderu Aplikacje.
+
+Aplikacja nie ma certyfikatu Apple, więc macOS zablokuje pierwsze uruchomienie. Wejdź w **Ustawienia systemowe → Prywatność i ochrona** i kliknij **Otwórz mimo to**.
+
 ## Instalacja ze źródeł
 
 Potrzebujesz macOS 14.2 lub nowszego i Xcode 27. MixIt był sprawdzany tylko na macOS 27 i Macu z procesorem Apple.
