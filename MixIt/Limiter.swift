@@ -14,8 +14,11 @@ struct Limiter {
     private var envelope: Float = 1
     private var recovery: Float = 0
     private var silence = 0
+    private var calm = 0
 
     var isEmpty: Bool { silence >= delay.count }
+
+    var isTransparent: Bool { calm >= first.count + second.count }
 
     func deallocate() {
         delay.deallocate()
@@ -38,6 +41,16 @@ struct Limiter {
         envelope = 1
         recovery = Float(1 - exp(-1 / (rate * Self.release)))
         silence = count
+        calm = first.count + second.count
+    }
+
+    mutating func pass(_ frame: SIMD2<Float>) -> SIMD2<Float> {
+        silence = frame == .zero ? silence + 1 : 0
+        return delay.replace(with: frame)
+    }
+
+    mutating func skip(_ frames: Int) {
+        minimum.skip(frames)
     }
 
     mutating func process(_ frame: SIMD2<Float>, ceiling: Float) -> SIMD2<Float> {
@@ -47,6 +60,7 @@ struct Limiter {
         envelope += (1 - envelope) * recovery
         if envelope > 0.9999 { envelope = 1 }
         envelope = min(envelope, target)
+        calm = envelope == 1 ? calm + 1 : 0
         return delay.replace(with: frame) * second.add(first.add(envelope))
     }
 
@@ -84,6 +98,7 @@ private struct Ring<Value> {
 
 private struct MovingAverage {
     private var ring: Ring<Float>
+    var count: Int { ring.count }
     private var sum = 0.0
     private var scale = 1.0
 
@@ -144,6 +159,15 @@ private struct SlidingMinimum {
         count += 1
         time += 1
         return values[head]
+    }
+
+    mutating func skip(_ frames: Int) {
+        guard frames > 0 else { return }
+        time += frames
+        head = 0
+        count = 1
+        values[0] = 1
+        times[0] = time - 1
     }
 
     private func wrap(_ index: Int) -> Int {

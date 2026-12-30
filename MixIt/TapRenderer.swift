@@ -1,6 +1,9 @@
+import Accelerate
 import CoreAudio
 
 enum TapRenderer {
+    private static let margin: Float = 0.9999
+
     struct State {
         var volume: Float = 0
         var isAudible = false
@@ -29,9 +32,9 @@ enum TapRenderer {
         let frames = Int(source.mDataByteSize) / MemoryLayout<Float>.size / channels
         guard frames > 0 else { return }
 
-        var peak = state.pointee.peak
-        for index in 0..<frames * channels { peak = max(peak, abs(samples[index])) }
-        state.pointee.peak = peak
+        var peak: Float = 0
+        vDSP_maxmgv(samples, 1, &peak, vDSP_Length(frames * channels))
+        state.pointee.peak = max(state.pointee.peak, peak)
 
         let isAudible = state.pointee.isAudible && !state.pointee.isRetired
         let target = isAudible ? state.pointee.volume : 0
@@ -45,17 +48,26 @@ enum TapRenderer {
         let side = min(1, channels - 1)
         let ceiling = Limiter.ceiling(for: target)
         var limiter = state.pointee.limiter
+        let count = min(frames, left.frames, right.frames)
 
-        for frame in 0..<min(frames, left.frames, right.frames) {
-            gain += step
-            let sample = SIMD2(samples[frame * channels], samples[frame * channels + side]) * gain
-            let result = limiter.process(sample, ceiling: ceiling)
-            if isMono {
-                left.samples[frame * left.stride] = (result.x + result.y) / 2
-            } else {
-                left.samples[frame * left.stride] = result.x
-                right.samples[frame * right.stride] = result.y
+        func write(_ process: (SIMD2<Float>) -> SIMD2<Float>) {
+            for frame in 0..<count {
+                gain += step
+                let result = process(SIMD2(samples[frame * channels], samples[frame * channels + side]) * gain)
+                if isMono {
+                    left.samples[frame * left.stride] = (result.x + result.y) / 2
+                } else {
+                    left.samples[frame * left.stride] = result.x
+                    right.samples[frame * right.stride] = result.y
+                }
             }
+        }
+
+        if limiter.isTransparent, peak * max(gain, target) < ceiling * Self.margin {
+            write { limiter.pass($0) }
+            limiter.skip(count)
+        } else {
+            write { limiter.process($0, ceiling: ceiling) }
         }
         state.pointee.limiter = limiter
     }
