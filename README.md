@@ -58,3 +58,7 @@ MixIt niczego nie nagrywa i nie wysyła. Dźwięk jest przetwarzany na bieżąco
 ## Jak to działa
 
 MixIt nie instaluje sterownika audio. Korzysta z Core Audio process taps, czyli wbudowanej w macOS funkcji przechwytywania dźwięku wybranej aplikacji. Gdy zmienisz głośność lub wyjście aplikacji, MixIt wycisza jej oryginalny dźwięk i odtwarza go z nowymi ustawieniami. Tak samo działa ze wszystkimi grającymi aplikacjami, gdy włączony jest wyłącznik czasowy. Aplikacji ustawionej na 100% i zwykłe wyjście nie zmienia.
+
+## Licencja
+
+MixIt możesz za darmo pobierać i z niego korzystać, także po zbudowaniu ze źródeł na własny użytek. Bez zgody autora nie wolno go zmieniać, sprzedawać ani rozpowszechniać. Pełna treść jest w pliku [LICENSE](LICENSE).
