@@ -21,29 +21,47 @@ struct RunningApp {
     }
 }
 
-struct AudioProcess: Equatable {
+struct AudioProcess {
     let id: AudioObjectID
     let pid: pid_t
-    let isPlaying: Bool
-    let isRecording: Bool
-    let outputs: [AudioObjectID]
+    private(set) var isPlaying = false
+    private(set) var isRecording = false
+    private(set) var outputs: [AudioObjectID] = []
+    private let path: String?
+    private let responsible: pid_t?
 
-    static func all() -> [AudioProcess] {
-        AudioObject.readIDs(kAudioHardwarePropertyProcessObjectList, of: AudioObject.system).compactMap { id in
-            guard let pid = AudioObject.read(kAudioProcessPropertyPID, of: id, initial: pid_t(-1)),
-                  pid > 0, pid != getpid() else { return nil }
-            let isPlaying = AudioObject.read(kAudioProcessPropertyIsRunningOutput, of: id, initial: UInt32(0)) == 1
-            let isRecording = AudioObject.read(kAudioProcessPropertyIsRunningInput, of: id, initial: UInt32(0)) == 1
-            let outputs = isPlaying
-                ? AudioObject.readIDs(kAudioProcessPropertyDevices, of: id, scope: kAudioObjectPropertyScopeOutput)
-                : []
-            return AudioProcess(id: id, pid: pid, isPlaying: isPlaying, isRecording: isRecording, outputs: outputs)
-        }
+    static func ids() -> [AudioObjectID] {
+        AudioObject.readIDs(kAudioHardwarePropertyProcessObjectList, of: AudioObject.system)
+    }
+
+    init?(id: AudioObjectID) {
+        guard let pid = AudioObject.read(kAudioProcessPropertyPID, of: id, initial: pid_t(-1)),
+              pid > 0, pid != getpid() else { return nil }
+        self.id = id
+        self.pid = pid
+        path = Self.path(of: pid)
+        responsible = Self.responsiblePID(for: pid)
+    }
+
+    mutating func refresh() {
+        isPlaying = AudioObject.read(kAudioProcessPropertyIsRunningOutput, of: id, initial: UInt32(0)) == 1
+        isRecording = AudioObject.read(kAudioProcessPropertyIsRunningInput, of: id, initial: UInt32(0)) == 1
+        outputs = isPlaying
+            ? AudioObject.readIDs(kAudioProcessPropertyDevices, of: id, scope: kAudioObjectPropertyScopeOutput)
+            : []
+    }
+
+    func refreshed() -> AudioProcess {
+        var process = self
+        process.refresh()
+        return process
+    }
+
+    func isInSameState(as other: AudioProcess) -> Bool {
+        isPlaying == other.isPlaying && isRecording == other.isRecording && outputs == other.outputs
     }
 
     func owner(among apps: [RunningApp]) -> RunningApp? {
-        let path = Self.path(of: pid)
-        let responsible = Self.responsiblePID(for: pid)
         func contains(_ app: RunningApp) -> Bool {
             guard let path, let folder = app.folder else { return false }
             return path.hasPrefix(folder)

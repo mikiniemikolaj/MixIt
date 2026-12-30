@@ -43,6 +43,10 @@ final class MixerModel: ObservableObject {
     private var taps: [String: AppTap] = [:]
     private var systemListeners: [AudioListener] = []
     private var processListeners: [AudioObjectID: [AudioListener]] = [:]
+    private var audioProcesses: [AudioObjectID: AudioProcess] = [:]
+    private var owners: [AudioObjectID: String] = [:]
+    private var changedProcesses: Set<AudioObjectID> = []
+    private var defaultOutput: (id: AudioObjectID, uid: String)?
     private var workspaceObserver: NSKeyValueObservation?
     private var screenObserver: Any?
     private var artworks: [String: AppArtwork] = [:]
@@ -68,11 +72,21 @@ final class MixerModel: ObservableObject {
         outputs = store.outputs
         profiles = store.profiles
         ducking = store.ducking
-        for selector in [kAudioHardwarePropertyProcessObjectList, kAudioHardwarePropertyDefaultOutputDevice] {
-            systemListeners.append(AudioListener(selector, of: AudioObject.system) { [weak self] in self?.refresh() })
-        }
+        systemListeners.append(AudioListener(kAudioHardwarePropertyProcessObjectList, of: AudioObject.system) { [weak self] in
+            self?.refresh()
+        })
+        systemListeners.append(AudioListener(kAudioHardwarePropertyDefaultOutputDevice, of: AudioObject.system) { [weak self] in
+            self?.refreshDefaultOutput()
+            self?.refreshAll()
+        })
+        systemListeners.append(AudioListener(kAudioHardwarePropertyServiceRestarted, of: AudioObject.system) { [weak self] in
+            self?.forgetProcesses()
+            self?.refreshDevices()
+            self?.refreshDefaultOutput()
+            self?.refresh()
+        })
         systemListeners.append(AudioListener(kAudioHardwarePropertyDevices, of: AudioObject.system) { [weak self] in
-            if self?.refreshDevices() == true { self?.refresh() }
+            if self?.refreshDevices() == true { self?.refreshAll() }
         })
         workspaceObserver = NSWorkspace.shared.observe(\.runningApplications) { [weak self] _, _ in
             DispatchQueue.main.async { self?.refresh() }
@@ -85,6 +99,7 @@ final class MixerModel: ObservableObject {
         sleepTimer.onChange = { [weak self] in self?.fade() }
         sleepTimer.onFinish = { [weak self] in self?.fallAsleep() }
         refreshDevices()
+        refreshDefaultOutput()
         refresh()
     }
 
@@ -226,19 +241,70 @@ final class MixerModel: ObservableObject {
     func refresh() {
         guard !isEditing else { return }
         running = RunningApp.all()
-        refreshProcesses()
+        let ids = Set(AudioProcess.ids())
+        for id in audioProcesses.keys where !ids.contains(id) {
+            audioProcesses[id] = nil
+            processListeners[id] = nil
+        }
+        for id in ids where audioProcesses[id] == nil { audioProcesses[id] = observedProcess(id) }
+        owners = audioProcesses.compactMapValues { $0.owner(among: running)?.id }
+        refreshChangedProcesses()
     }
 
-    private func refreshProcesses() {
+    func recheck() {
+        let processes = Array(audioProcesses.values)
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let fresh = processes.map { $0.refreshed() }
+            DispatchQueue.main.async {
+                guard let self else { return }
+                for process in fresh where self.audioProcesses[process.id]?.isInSameState(as: process) == false {
+                    self.processChanged(process.id)
+                }
+            }
+        }
+    }
+
+    private func refreshAll() {
+        changedProcesses.formUnion(audioProcesses.keys)
+        refresh()
+    }
+
+    private func forgetProcesses() {
+        audioProcesses = [:]
+        processListeners = [:]
+    }
+
+    private func refreshChangedProcesses() {
         guard !isEditing else { return }
-        let all = AudioProcess.all()
-        observe(all)
+        for id in changedProcesses { audioProcesses[id]?.refresh() }
+        changedProcesses = []
         processes = [:]
-        for process in all {
-            guard let owner = process.owner(among: running) else { continue }
-            processes[owner.id, default: []].append(process)
+        for process in audioProcesses.values.sorted(by: { $0.id < $1.id }) {
+            guard let owner = owners[process.id] else { continue }
+            processes[owner, default: []].append(process)
         }
         update()
+    }
+
+    private func processChanged(_ id: AudioObjectID) {
+        if changedProcesses.isEmpty {
+            DispatchQueue.main.async { [weak self] in self?.refreshChangedProcesses() }
+        }
+        changedProcesses.insert(id)
+    }
+
+    private func observedProcess(_ id: AudioObjectID) -> AudioProcess? {
+        guard let process = AudioProcess(id: id) else { return nil }
+        processListeners[id] = [(kAudioProcessPropertyIsRunningOutput, kAudioObjectPropertyScopeGlobal),
+                                (kAudioProcessPropertyIsRunningInput, kAudioObjectPropertyScopeGlobal),
+                                (kAudioProcessPropertyDevices, kAudioObjectPropertyScopeOutput)].map { selector, scope in
+            AudioListener(selector, of: id, scope: scope) { [weak self] in self?.processChanged(id) }
+        }
+        return process.refreshed()
+    }
+
+    private func refreshDefaultOutput() {
+        defaultOutput = AudioObject.defaultOutput().flatMap { id in AudioObject.uid(of: id).map { (id, $0) } }
     }
 
     private func update() {
@@ -317,22 +383,21 @@ final class MixerModel: ObservableObject {
 
     private func ownOutputUID(of id: String, playingOn devices: [AudioObjectID]) -> String? {
         if !devices.isEmpty {
-            let isDefault = AudioObject.defaultOutput().map(devices.contains) ?? false
+            let isDefault = defaultOutput.map { devices.contains($0.id) } ?? false
             ownOutputUIDs[id] = isDefault ? nil : AudioObject.uid(of: devices[0])
         }
         return ownOutputUIDs[id].flatMap { AudioObject.device(withUID: $0) == nil ? nil : $0 }
     }
 
     private func updateTaps() {
-        let defaultUID = AudioObject.defaultOutputUID()
         var sources: [String: AudioRoute.Source] = [:]
         for app in apps where !app.processes.isEmpty {
-            guard let ownUID = app.ownOutputUID ?? defaultUID else { continue }
+            guard let ownUID = app.ownOutputUID ?? defaultOutput?.uid else { continue }
             sources[app.id] = activeSource(for: app, ownUID: ownUID) ?? monitorSource(for: app, ownUID: ownUID)
         }
         let needsAccess = sources.values.contains { !$0.isMonitor }
         if !needsAccess { isDenied = false }
-        if needsAccess ? !isAllowed() : AudioPermission.status != .granted { sources = [:] }
+        if !sources.isEmpty, needsAccess ? !isAllowed() : AudioPermission.status != .granted { sources = [:] }
 
         for id in taps.keys where sources[id] == nil { taps[id] = nil }
         for app in apps {
@@ -411,17 +476,5 @@ final class MixerModel: ObservableObject {
             }
         }
         return status == .granted
-    }
-
-    private func observe(_ processes: [AudioProcess]) {
-        let ids = Set(processes.map(\.id))
-        for id in processListeners.keys where !ids.contains(id) { processListeners[id] = nil }
-        for id in ids where processListeners[id] == nil {
-            processListeners[id] = [(kAudioProcessPropertyIsRunningOutput, kAudioObjectPropertyScopeGlobal),
-                                    (kAudioProcessPropertyIsRunningInput, kAudioObjectPropertyScopeGlobal),
-                                    (kAudioProcessPropertyDevices, kAudioObjectPropertyScopeOutput)].map { selector, scope in
-                AudioListener(selector, of: id, scope: scope) { [weak self] in self?.refreshProcesses() }
-            }
-        }
     }
 }

@@ -67,10 +67,6 @@ enum AudioObject {
         return id == kAudioObjectUnknown ? nil : id
     }
 
-    static func defaultOutputUID() -> String? {
-        defaultOutput().flatMap(uid)
-    }
-
     static func uid(of device: AudioObjectID) -> String? {
         readString(kAudioDevicePropertyDeviceUID, of: device)
     }
