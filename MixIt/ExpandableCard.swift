@@ -11,34 +11,41 @@ struct ExpandableCard<Details: View>: View {
     @ViewBuilder let details: Details
 
     @State private var isHovered = false
+    @State private var isPrepared = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Button {
-                withAnimation(reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.42, bounce: 0.22), toggle)
-            } label: {
-                header
-            }
-            .buttonStyle(.plain)
-            .accessibilityValue("\(value), \(isOpen ? "rozwinięte" : "zwinięte")")
+            Button(action: open) { header }
+                .buttonStyle(.plain)
+                .accessibilityValue("\(value), \(isOpen ? "rozwinięte" : "zwinięte")")
 
-            details
-                .padding([.horizontal, .bottom], 12)
-                .padding(.top, 2)
-                .fixedSize(horizontal: false, vertical: true)
-                .scaleEffect(isOpen || reduceMotion ? 1 : 0.94, anchor: .top)
-                .opacity(isOpen ? 1 : 0)
-                .frame(height: isOpen ? nil : 0, alignment: .top)
-                .clipped()
-                .allowsHitTesting(isOpen)
-                .accessibilityHidden(!isOpen)
+            if isPrepared || isOpen {
+                details
+                    .padding([.horizontal, .bottom], 12)
+                    .padding(.top, 2)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .scaleEffect(isOpen || reduceMotion ? 1 : 0.94, anchor: .top)
+                    .opacity(isOpen ? 1 : 0)
+                    .frame(height: isOpen ? nil : 0, alignment: .top)
+                    .clipped()
+                    .allowsHitTesting(isOpen)
+                    .accessibilityHidden(!isOpen)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.primary.opacity(isOpen || isHovered ? 0.09 : 0.05), in: .rect(cornerRadius: 14))
         .onHover { hovering in
+            if hovering { isPrepared = true }
             withAnimation(.easeOut(duration: 0.15)) { isHovered = hovering }
         }
+    }
+
+    private func open() {
+        let animation: Animation = reduceMotion ? .easeInOut(duration: 0.2) : .spring(duration: 0.42, bounce: 0.22)
+        guard !isPrepared else { return withAnimation(animation, toggle) }
+        isPrepared = true
+        DispatchQueue.main.async { withAnimation(animation, toggle) }
     }
 
     private var header: some View {

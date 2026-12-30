@@ -10,6 +10,8 @@ struct MixerView: View {
     @State private var openID: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    static let width: CGFloat = 340 + 2 * margin
+    private static let margin: CGFloat = 24
     private static let settings = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AudioCapture")!
 
     private var playing: [MixerApp] { model.apps.filter(\.isPlaying) }
@@ -74,7 +76,7 @@ struct MixerView: View {
         .overlay(RoundedRectangle(cornerRadius: 20).strokeBorder(.primary.opacity(0.12)))
         .shadow(color: .black.opacity(0.25), radius: 12, y: 5)
         .panelTransition(isShown: panel.isShown)
-        .padding(.horizontal, 24)
+        .padding(.horizontal, Self.margin)
         .padding(.top, 6)
         .frame(maxHeight: .infinity, alignment: .top)
     }

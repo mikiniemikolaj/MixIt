@@ -55,20 +55,25 @@ final class MixItApp: NSObject, NSApplicationDelegate {
         guard !state.isShown, let button = statusItem.button, let window = button.window,
               let screen = window.screen ?? .main else { return }
         closing?.cancel()
-        model.setEditing(false)
+        model.refresh()
         let icon = window.convertToScreen(button.convert(button.bounds, to: nil))
         let area = screen.visibleFrame
         let height = icon.minY - area.minY
         let content = NSHostingView(rootView: MixerView(model: model, output: output, hotKeys: hotKeys, panel: state, availableHeight: height))
+        content.sizingOptions = []
         panel.contentView = content
 
-        let width = content.fittingSize.width
+        let width = MixerView.width
         let x = max(area.minX, min(icon.midX - width / 2, area.maxX - width))
         panel.setFrame(NSRect(x: x, y: area.minY, width: width, height: height), display: true)
         panel.makeKeyAndOrderFront(nil)
         state.isShown = true
-        model.setMetering(true)
         button.highlight(true)
+        DispatchQueue.main.async { [weak self] in
+            guard let self, state.isShown else { return }
+            model.recheck()
+            model.setMetering(true)
+        }
         outsideClicks = NSEvent.addGlobalMonitorForEvents(matching: [.leftMouseDown, .rightMouseDown]) { [weak self] _ in
             MainActor.assumeIsolated { self?.closePanel() }
         }
