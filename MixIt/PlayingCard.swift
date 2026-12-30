@@ -4,7 +4,7 @@ struct PlayingCard: View {
     let app: MixerApp
     let meter: LevelMeter
     let output: OutputModel
-    @Binding var volume: Double
+    let volume: Double
     let isSilenced: Bool
     let isSolo: Bool
     let note: String?
@@ -12,6 +12,7 @@ struct PlayingCard: View {
     let isConnected: Bool
     let isOpen: Bool
     let toggle: () -> Void
+    let onVolume: (Double) -> Void
     let onEditingChanged: (Bool) -> Void
     let onMute: () -> Void
     let onSolo: () -> Void
@@ -36,7 +37,7 @@ struct PlayingCard: View {
                            isOn: isSilenced,
                            action: onMute)
                 VolumeBar(label: "Głośność: \(app.name)",
-                          volume: $volume,
+                          volume: Binding(get: { volume }, set: onVolume),
                           tint: app.artwork.tint,
                           height: 10,
                           isBoostable: true,
@@ -99,5 +100,18 @@ struct PlayingCard: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+}
+
+extension PlayingCard: Equatable {
+    nonisolated static func == (left: PlayingCard, right: PlayingCard) -> Bool {
+        left.app == right.app
+            && left.volume == right.volume
+            && left.isSilenced == right.isSilenced
+            && left.isSolo == right.isSolo
+            && left.note == right.note
+            && left.choice == right.choice
+            && left.isConnected == right.isConnected
+            && left.isOpen == right.isOpen
     }
 }

@@ -31,7 +31,7 @@ struct MixerView: View {
                         PlayingCard(app: app,
                                     meter: model.meter,
                                     output: output,
-                                    volume: volume(of: app),
+                                    volume: model.volume(of: app),
                                     isSilenced: model.isSilenced(app),
                                     isSolo: model.soloID == app.id,
                                     note: model.note(for: app),
@@ -39,10 +39,12 @@ struct MixerView: View {
                                     isConnected: model.isOutputConnected(app),
                                     isOpen: openID == app.id,
                                     toggle: { toggle(app) },
+                                    onVolume: { model.setVolume($0, of: app) },
                                     onEditingChanged: model.setEditing,
                                     onMute: { model.toggleMute(app) },
                                     onSolo: { model.toggleSolo(app) },
                                     onOutput: { select($0, for: app) })
+                            .equatable()
                             .transition(.blurReplace)
                     }
                     .entrance(2, isShown: panel.isShown)
@@ -86,17 +88,19 @@ struct MixerView: View {
             ForEach(silent) { app in
                 SilentRow(app: app,
                           output: output,
-                          volume: volume(of: app),
+                          volume: model.volume(of: app),
                           isSilenced: model.isSilenced(app),
                           isSolo: model.soloID == app.id,
                           choice: model.output(of: app),
                           isConnected: model.isOutputConnected(app),
                           isOpen: openID == app.id,
                           toggle: { toggle(app) },
+                          onVolume: { model.setVolume($0, of: app) },
                           onEditingChanged: model.setEditing,
                           onMute: { model.toggleMute(app) },
                           onSolo: { model.toggleSolo(app) },
                           onOutput: { select($0, for: app) })
+                    .equatable()
             }
         }
         .padding(.vertical, 4)
@@ -151,10 +155,6 @@ struct MixerView: View {
 
     private func select(_ device: OutputDevice?, for app: MixerApp) {
         withAnimation(spring) { model.setOutput(device, of: app) }
-    }
-
-    private func volume(of app: MixerApp) -> Binding<Double> {
-        Binding(get: { model.volume(of: app) }, set: { model.setVolume($0, of: app) })
     }
 }
 

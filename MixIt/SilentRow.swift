@@ -3,13 +3,14 @@ import SwiftUI
 struct SilentRow: View {
     let app: MixerApp
     let output: OutputModel
-    @Binding var volume: Double
+    let volume: Double
     let isSilenced: Bool
     let isSolo: Bool
     let choice: OutputChoice?
     let isConnected: Bool
     let isOpen: Bool
     let toggle: () -> Void
+    let onVolume: (Double) -> Void
     let onEditingChanged: (Bool) -> Void
     let onMute: () -> Void
     let onSolo: () -> Void
@@ -37,7 +38,7 @@ struct SilentRow: View {
                 .accessibilityHint("Wybór wyjścia dźwięku")
                 .accessibilityValue(isOpen ? "rozwinięte" : "zwinięte")
             VolumeBar(label: "Głośność: \(app.name)",
-                      volume: $volume,
+                      volume: Binding(get: { volume }, set: onVolume),
                       height: 6,
                       isBoostable: true,
                       isSilenced: isSilenced,
@@ -94,5 +95,17 @@ struct SilentRow: View {
     private func edit(_ isEditing: Bool) {
         self.isEditing = isEditing
         onEditingChanged(isEditing)
+    }
+}
+
+extension SilentRow: Equatable {
+    nonisolated static func == (left: SilentRow, right: SilentRow) -> Bool {
+        left.app == right.app
+            && left.volume == right.volume
+            && left.isSilenced == right.isSilenced
+            && left.isSolo == right.isSolo
+            && left.choice == right.choice
+            && left.isConnected == right.isConnected
+            && left.isOpen == right.isOpen
     }
 }
