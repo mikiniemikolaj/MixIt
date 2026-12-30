@@ -121,20 +121,3 @@ struct VolumeBar: View {
         return min(max(1 + steps * Self.step, 1), maximum)
     }
 }
-
-private struct LevelFill: View {
-    @ObservedObject var meter: LevelMeter
-    let appID: String
-    let tint: Color
-    let width: CGFloat
-
-    var body: some View {
-        Capsule()
-            .fill(tint)
-            .brightness(0.08)
-            .frame(width: width * (meter.levels[appID] ?? 0))
-            .animation(.linear(duration: 1 / 30), value: meter.levels[appID])
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
-    }
-}

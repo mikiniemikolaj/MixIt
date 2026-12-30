@@ -344,6 +344,7 @@ final class MixerModel: ObservableObject {
             next.setVolume(outputVolume(of: app.id))
             next.setPlaying(app.isPlaying)
         }
+        if isMetering { meter.setActive(apps.contains { $0.isPlaying && taps[$0.id] != nil }) }
     }
 
     private func activeSource(for app: MixerApp, ownUID: String) -> AudioRoute.Source? {
