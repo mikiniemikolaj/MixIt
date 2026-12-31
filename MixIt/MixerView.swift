@@ -4,6 +4,7 @@ struct MixerView: View {
     @ObservedObject var model: MixerModel
     let output: OutputModel
     let hotKeys: HotKeys
+    @ObservedObject var update: AppUpdate
     @ObservedObject var panel: PanelState
     let availableHeight: CGFloat
     @State private var contentHeight: CGFloat = 0
@@ -21,6 +22,11 @@ struct MixerView: View {
         VStack(spacing: 8) {
             ScrollView {
                 VStack(spacing: 8) {
+                    if let version = update.announcedVersion {
+                        UpdateCard(update: update, version: version)
+                            .entrance(0, isShown: panel.isShown)
+                            .transition(.blurReplace)
+                    }
                     if model.isDenied { permissionNotice }
                     if !failedNames.isEmpty { failureNotice }
                     OutputCard(output: output, routedUIDs: model.routedUIDs)
@@ -56,13 +62,15 @@ struct MixerView: View {
                         .entrance(4, isShown: panel.isShown)
                     SleepCard(timer: model.sleepTimer)
                         .entrance(5, isShown: panel.isShown)
-                    SettingsCard(hotKeys: hotKeys)
+                    SettingsCard(hotKeys: hotKeys, update: update)
                         .entrance(6, isShown: panel.isShown)
                     if model.apps.isEmpty {
                         notice { Text("Otwórz aplikację, a pojawi się tu jej suwak.").foregroundStyle(.secondary) }
                     }
                 }
                 .animation(reduceMotion ? nil : .spring(duration: 0.42, bounce: 0.18), value: playing.map(\.id))
+                .animation(spring, value: update.announcedVersion)
+                .animation(spring, value: update.isDownloading)
                 .onGeometryChange(for: CGFloat.self, of: \.size.height) { contentHeight = $0 }
             }
             .scrollIndicators(.never)

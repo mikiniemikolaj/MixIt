@@ -3,6 +3,7 @@ import SwiftUI
 
 struct SettingsCard: View {
     @ObservedObject var hotKeys: HotKeys
+    @ObservedObject var update: AppUpdate
     @StateObject private var loginItem = LoginItem()
     @State var isOpen = false
 
@@ -36,6 +37,9 @@ struct SettingsCard: View {
                 } else if let error = loginItem.error {
                     Text(error).foregroundStyle(.orange)
                 }
+                Divider()
+                switchRow("Sprawdzaj, czy jest nowa wersja", isOn: $update.isOn)
+                versionRow
             }
             .font(.system(size: 12))
         }
@@ -51,6 +55,19 @@ struct SettingsCard: View {
                 .toggleStyle(.switch)
                 .controlSize(.mini)
         }
+    }
+
+    private var versionRow: some View {
+        HStack {
+            Text(update.version.map { "Wersja \($0.name)" } ?? "")
+            Spacer()
+            if let version = update.newVersion {
+                Button("Pobierz \(version.name)", action: update.download)
+                    .buttonStyle(.press)
+                    .foregroundStyle(.blue)
+            }
+        }
+        .foregroundStyle(.secondary)
     }
 
     private func shortcutRow(_ title: String, _ shortcut: String) -> some View {

@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 
 @main
@@ -7,11 +8,13 @@ final class MixItApp: NSObject, NSApplicationDelegate {
     private let model = MixerModel()
     private let output = OutputModel()
     private let hotKeys = HotKeys()
+    private let update = AppUpdate()
     private let state = PanelState()
     private var statusItem: NSStatusItem!
     private lazy var panel = makePanel()
     private var closing: Task<Void, Never>?
     private var outsideClicks: Any?
+    private var newVersion: AnyCancellable?
 
     static func main() {
         let app = NSApplication.shared
@@ -23,13 +26,16 @@ final class MixItApp: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
         guard let button = statusItem.button else { return }
-        button.image = NSImage(systemSymbolName: "slider.vertical.3", accessibilityDescription: "MixIt")
-        button.toolTip = "MixIt"
         button.target = self
         button.action = #selector(togglePanel)
         button.sendAction(on: .leftMouseDown)
         LoginItem.enableOnFirstLaunch()
         hotKeys.start { [weak self] action in self?.perform(action) }
+        newVersion = update.announcement.sink { [weak button] version in
+            button?.image = MenuBarIcon.image(newVersion: version)
+            button?.toolTip = MenuBarIcon.hint(newVersion: version)
+        }
+        update.start()
     }
 
     private func perform(_ action: HotKeys.Action) {
@@ -56,10 +62,11 @@ final class MixItApp: NSObject, NSApplicationDelegate {
               let screen = window.screen ?? .main else { return }
         closing?.cancel()
         model.refresh()
+        update.refresh()
         let icon = window.convertToScreen(button.convert(button.bounds, to: nil))
         let area = screen.visibleFrame
         let height = icon.minY - area.minY
-        let content = NSHostingView(rootView: MixerView(model: model, output: output, hotKeys: hotKeys, panel: state, availableHeight: height))
+        let content = NSHostingView(rootView: MixerView(model: model, output: output, hotKeys: hotKeys, update: update, panel: state, availableHeight: height))
         content.sizingOptions = []
         panel.contentView = content
 

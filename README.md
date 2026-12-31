@@ -19,6 +19,7 @@ Mikser głośności w pasku menu macOS. Każdą uruchomioną aplikację ustawisz
 - **Profile:** zapisz obecne głośności i wyjścia pod własną nazwą i wracaj do nich jednym kliknięciem.
 - **Auto-ściszanie:** wybierz aplikację, która je włącza (gdy używa mikrofonu albo gra dźwięk), oraz co ściszyć i do ilu procent.
 - **Wyłącznik czasowy:** ucisza dźwięk po 15, 30, 45, 60, 90 lub 120 minutach. Ścisza stopniowo przez ostatnie 5 lub 15 minut albo przez cały czas, a na koniec zatrzymuje odtwarzanie i wycisza aplikacje, które grały.
+- **Nowe wersje:** MixIt sam sprawdza, czy wyszła nowa wersja. Gdy wyjdzie, na ikonie w pasku menu pojawia się kropka, a w panelu przycisk **Pobierz**. Wyłączysz to w Ustawieniach MixIt.
 - **Start razem z macOS:** włącza się przy pierwszym uruchomieniu z folderu Aplikacje. Wyłączysz go w Ustawieniach MixIt.
 
 ## Skróty
@@ -35,6 +36,8 @@ Prawy przycisk myszy na profilu pozwala zapisać w nim obecne ustawienia, zmieni
 **[Pobierz MixIt.dmg](https://github.com/mikiniemikolaj/MixIt/releases/latest/download/MixIt.dmg)**, otwórz go i przeciągnij MixIt do folderu Aplikacje.
 
 Aplikacja nie ma certyfikatu Apple, więc macOS zablokuje pierwsze uruchomienie. Wejdź w **Ustawienia systemowe → Prywatność i ochrona** i kliknij **Otwórz mimo to**.
+
+Żeby zaktualizować MixIt, kliknij **Pobierz** w panelu, zakończ MixIt i przeciągnij nową wersję do folderu Aplikacje, zastępując starą.
 
 ## Instalacja ze źródeł
 
@@ -53,7 +56,7 @@ ditto /tmp/mixit-build/Build/Products/Release/MixIt.app /Applications/MixIt.app
 
 Przy pierwszej zmianie głośności macOS zapyta o dostęp do dźwięku innych aplikacji. Bez tej zgody suwaki aplikacji nie działają. Zmienisz ją w **Ustawieniach systemowych → Prywatność i ochrona**.
 
-MixIt niczego nie nagrywa i nie wysyła. Dźwięk jest przetwarzany na bieżąco i zostaje na Twoim Macu.
+MixIt niczego nie nagrywa i nie wysyła. Dźwięk jest przetwarzany na bieżąco i zostaje na Twoim Macu. Z internetem łączy się tylko po to, żeby sprawdzić na GitHubie numer najnowszej wersji.
 
 ## Jak to działa
 
